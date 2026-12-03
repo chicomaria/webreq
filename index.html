@@ -53,6 +53,8 @@ details.gestao > summary::-webkit-details-marker { display: none; }
 details.gestao > summary::before { content: "▸"; color: var(--accent); transition: transform .15s; }
 details.gestao[open] > summary::before { transform: rotate(90deg); }
 details.gestao > summary small { font-family: var(--font-body); font-weight: 600; font-size: 13px; letter-spacing: 0; text-transform: none; }
+.notif { margin-top: 12px; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
+.notif span { font-size: 14px; color: var(--muted); flex: 1 1 200px; }
 .copia { margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 /* Dias de abertura */
 .semana7 { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
@@ -76,9 +78,10 @@ details.gestao > summary small { font-family: var(--font-body); font-weight: 600
     <a class="blip" id="b-hor" href="horarios.html"><i></i><b>Equipa</b><small>…</small></a>
     <a class="blip" id="b-rec" href="rececao.html"><i></i><b>Receção</b><small>…</small></a>
     <a class="blip" id="b-ole" href="oleos.html"><i></i><b>Óleos</b><small>…</small></a>
-    <a class="blip" id="b-enc" href="encomendas.html#his"><i></i><b>Encomenda</b><small>…</small></a>
+    <a class="blip" id="b-enc" href="encomendas.html#res"><i></i><b>Encomenda</b><small>…</small></a>
   </nav>
 
+  <div class="notif" id="notif" hidden><span id="notif-txt"></span><button type="button" class="btn primary" id="notif-btn">Ativar notificações</button></div>
   <div class="dia"><span class="date" id="hoje"></span><button type="button" class="estado" id="estado" hidden></button></div>
   <h2 class="grp">Dia a dia</h2>
   <div class="tiles">
@@ -151,6 +154,7 @@ details.gestao > summary small { font-family: var(--font-body); font-weight: 600
       <button type="button" class="btn" id="copia">Descarregar cópia de tudo</button>
       <span class="note" id="copia-nota">Um ficheiro com todos os registos, para guardar no computador.</span>
     </div>
+    <div class="copia"><button type="button" class="btn" id="notif-off" hidden>Desligar notificações neste telemóvel</button></div>
   </details>
 </div>
 <script>
@@ -163,6 +167,26 @@ details.gestao > summary small { font-family: var(--font-body); font-weight: 600
   const db = await abrirDb();
   if (!db) { $("sub").textContent = "Sem ligação"; return; }
   $("sub").textContent = "Equipa";
+  // notifications on this phone: a bar until they are on (reminders at 18:00 and 23:00, new orders)
+  async function pintarNotif() {
+    const e = await notificacoes.estado().catch(() => "nao"), bar = $("notif");
+    $("notif-off").hidden = e !== "ligadas";
+    if (e === "ligadas") { bar.hidden = true; return; }
+    if (e === "nao" && !notificacoes.ios()) { bar.hidden = true; return; }
+    bar.hidden = false;
+    $("notif-btn").hidden = e !== "desligadas";
+    $("notif-txt").textContent = notificacoes.ios() ? "Para receber avisos no iPhone, instale a app: Partilhar › Adicionar ao ecrã principal, e abra-a por lá."
+      : e === "bloqueadas" ? "As notificações estão bloqueadas neste telemóvel. Autorize-as nas definições do browser para este site."
+      : "Receba neste telemóvel os avisos de registos em falta e de encomendas novas.";
+  }
+  $("notif-btn").addEventListener("click", async () => {
+    const b = $("notif-btn"); b.disabled = true;
+    try { await notificacoes.ligar(db); toast("Notificações ligadas neste telemóvel"); }
+    catch (e) { toast(e && e.message === "negado" ? "Sem autorização para notificações." : "Não foi possível ligar as notificações."); }
+    b.disabled = false; pintarNotif();
+  });
+  $("notif-off").addEventListener("click", async () => { await notificacoes.desligar(db).catch(() => {}); toast("Notificações desligadas neste telemóvel"); pintarNotif(); });
+  pintarNotif();
   // what each record needs today or this week; collections not read yet stay grey
   const R = {};
   let cfgAbertura = null, cfgLida = false;

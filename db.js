@@ -184,3 +184,39 @@ function downloadCsv(filename, rows) {
   const a = document.createElement("a"); a.href = url; a.download = filename; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
+
+// ---------- Notifications ----------
+// Each phone that turns them on keeps its push subscription in subscricoes/{id}; the "notificar" function sends to all.
+const VAPID_PUBLICA = "BDedu0TNtkA5y_gxMSqTOuppxBb8e8_94KiauWTBm_3vDkWdBvS4EF6cWGfTEQzSR648WsPlGlKWebK1EBPkkmM";
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+const notificacoes = {
+  // supported here? On iPhone only once the app is on the home screen
+  suportadas: () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window,
+  ios: () => /iphone|ipad|ipod/i.test(navigator.userAgent) && !(window.matchMedia("(display-mode: standalone)").matches || navigator.standalone),
+  async estado() {
+    if (!this.suportadas()) return "nao";
+    if (Notification.permission === "denied") return "bloqueadas";
+    const reg = await navigator.serviceWorker.getRegistration();
+    const s = reg && await reg.pushManager.getSubscription();
+    return s && Notification.permission === "granted" ? "ligadas" : "desligadas";
+  },
+  async ligar(db) {
+    const reg = await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready;
+    if (await Notification.requestPermission() !== "granted") throw new Error("negado");
+    const chave = Uint8Array.from(atob(VAPID_PUBLICA.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const s = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave });
+    const j = s.toJSON();
+    await db.collection("subscricoes").doc(await idSub(j.endpoint)).set({ sub: j, em: new Date().toISOString(), aparelho: navigator.userAgent.slice(0, 120) });
+  },
+  async desligar(db) {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const s = reg && await reg.pushManager.getSubscription();
+    if (!s) return;
+    await db.collection("subscricoes").doc(await idSub(s.endpoint)).delete().catch(() => {});
+    await s.unsubscribe();
+  },
+};
+async function idSub(endpoint) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint));
+  return [...new Uint8Array(h)].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+}

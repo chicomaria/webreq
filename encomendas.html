@@ -158,7 +158,7 @@ button.cat .on-n { color: var(--accent); }
     </div>
     <nav class="tabs" role="tablist">
       <button id="t-enc" role="tab" aria-selected="true" data-tab="enc">Encomendar</button>
-      <button id="t-res" role="tab" aria-selected="false" data-tab="res">Finalizar <span class="badge" id="badge">0</span></button>
+      <button id="t-res" role="tab" aria-selected="false" data-tab="res">Ativa <span class="badge" id="badge">0</span></button>
       <button id="t-his" role="tab" aria-selected="false" data-tab="his">Histórico</button>
       <button id="t-art" role="tab" aria-selected="false" data-tab="art">Artigos</button>
     </nav>
@@ -167,7 +167,7 @@ button.cat .on-n { color: var(--accent); }
   <main id="main"></main>
 </div>
 <button class="fab" id="fab" type="button" hidden>+ Novo artigo</button>
-<div class="floatbar" id="floatbar" hidden><button id="goRes"><span id="fbText">0 artigos na encomenda</span><span>Finalizar →</span></button></div>
+<div class="floatbar" id="floatbar" hidden><button id="goRes"><span id="fbText">0 artigos na lista</span><span id="fbAct">Finalizar →</span></button></div>
 
 <script>
 
@@ -265,7 +265,7 @@ button.cat .on-n { color: var(--accent); }
 
   // ---------- tabs ----------
   document.querySelectorAll("nav.tabs button").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
-  $("goRes").addEventListener("click", () => setTab("res"));
+  $("goRes").addEventListener("click", finalizar);
   $("fab").addEventListener("click", () => editor(null));
   function setTab(t) {
     S.tab = t;
@@ -291,8 +291,8 @@ button.cat .on-n { color: var(--accent); }
   function emptyBox(t, s) { return h("div", { class: "empty" }, h("strong", { text: t }), s); }
   function paintCounts() {
     const n = cartIds().length;
-    $("badge").textContent = n;
-    $("fbText").textContent = n === 1 ? "1 artigo na encomenda" : n + " artigos na encomenda";
+    $("badge").textContent = juntar(ativas()).lines.length;
+    if (!S.armadoFim) $("fbText").textContent = n === 1 ? "1 artigo na lista" : n + " artigos na lista";
     $("floatbar").hidden = !(S.tab === "enc" && n > 0);
     const fab = $("fab"); fab.hidden = !(S.db && S.canWrite && (S.tab === "enc" || S.tab === "art")); fab.classList.toggle("low", $("floatbar").hidden);
   }
@@ -446,53 +446,99 @@ button.cat .on-n { color: var(--accent); }
     const det = semPreco.length ? semPreco.length + (semPreco.length === 1 ? " artigo sem preço comparável: " : " artigos sem preço comparável: ") + semPreco.slice(0, 6).join(", ") + (semPreco.length > 6 ? "…" : "") : "Todos os artigos têm preço.";
     return h("div", { class: "cost" }, h("span", {}, "Custo estimado", h("small", { text: "Sem IVA. " + det })), h("span", { class: "v", text: fmtE(tot) }));
   }
+
+  // ---------- the active order ----------
+  // Each Finalizar is its own document in encomendas with fechada:false; together they are the week's active order,
+  // shown as one list (repeated articles summed). "Tudo entregue" closes them all at once with the same fecho,
+  // and the history shows each fecho as one order. Orders from before this (no fechada field) count as closed.
+  const ativas = () => S.encomendas.filter((e) => e.fechada === false);
+  const fechadas = () => S.encomendas.filter((e) => e.fechada !== false);
+  function juntar(docs) {
+    const m = new Map();
+    for (const e of [...docs].sort((a, b) => String(a.criada || "").localeCompare(String(b.criada || "")))) for (const l of e.itens || []) {
+      const x = m.get(l.pid), q = Number(l.qtd) || 0;
+      if (x) { x.qtd = Math.round((x.qtd + q) * 1000) / 1000; x.encs.push(e.id); }
+      else m.set(l.pid, { ...l, qtd: q, encs: [e.id] });
+    }
+    const rec = {};
+    for (const [pid, x] of m) rec[pid] = x.encs.every((id) => ((docs.find((d) => d.id === id) || {}).recebidos || {})[pid]);
+    return { lines: [...m.values()].sort(sortProd), rec };
+  }
+  // ticking an article marks it on every order of the group that has it
+  const marcarRecebido = (docs, pid, v) => Promise.all(docs.filter((e) => (e.itens || []).some((l) => l.pid === pid))
+    .map((e) => serial("e:" + e.id, () => S.db.collection("encomendas").doc(e.id).update({ recebidos: { [pid]: v } })))).catch(writeErr);
+
+  // Finalizar on the first tab: a second tap within 5 s sends the list to the active order and tells the team
+  let tmFim, aFinalizar = false;
+  async function finalizar() {
+    if (aFinalizar || !S.canWrite) return;
+    const ls = draftLines(); if (!ls.length) return;
+    if (!S.armadoFim) {
+      S.armadoFim = true; $("fbText").textContent = ls.length + (ls.length === 1 ? " artigo" : " artigos"); $("fbAct").textContent = "Tocar de novo para confirmar";
+      tmFim = setTimeout(() => { S.armadoFim = false; $("fbAct").textContent = "Finalizar →"; paintCounts(); }, 5000); return;
+    }
+    clearTimeout(tmFim); S.armadoFim = false; aFinalizar = true; $("fbAct").textContent = "A guardar…";
+    try {
+      const agora = new Date().toISOString();
+      await S.db.collection("encomendas").add({ criada: agora, por: S.uid || "", entrega: "", nota: "", itens: ls.map(({ ordem, ...l }) => l), recebidos: {}, enviados: {}, fechada: false });
+      for (const l of ls) { pend.delete(l.pid); await serial("r:" + l.pid, () => S.db.collection("rascunho").doc(l.pid).delete()); }
+      // each order counts how often its articles were ordered (Frequentes come from the last orders themselves)
+      for (const l of ls) {
+        const p = S.produtos.get(l.pid); if (!p) continue;
+        await serial("p:" + l.pid, () => S.db.collection("produtos").doc(l.pid).update({ vezes: (p.vezes || 0) + 1, ultima: agora })).catch(() => {});
+      }
+      // everyone with notifications on hears about it (a failure here never blocks the order)
+      if (S.db.funcao) S.db.funcao("notificar", { tipo: "encomenda", n: ls.length }).catch(() => {});
+      toast("Encomenda juntada à encomenda ativa"); setTab("res");
+    } catch (e) { writeErr(e); }
+    aFinalizar = false; $("fbAct").textContent = "Finalizar →"; paintCounts();
+  }
   function viewRes() {
     const frag = document.createDocumentFragment();
-    const lines = draftLines();
+    const docs = ativas(), { lines, rec } = juntar(docs);
     if (!lines.length) {
-      frag.append(h("div", { class: "card" }, emptyBox("A encomenda está vazia", "Escolha artigos e quantidades no separador Encomendar. Toda a equipa vê a mesma lista."), h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => setTab("enc") }, "Começar a encomendar"))));
+      const n = cartIds().length;
+      frag.append(h("div", { class: "card" }, emptyBox("Não há encomenda ativa", n ? "Há " + n + (n === 1 ? " artigo" : " artigos") + " na lista do separador Encomendar: toque em Finalizar para os juntar aqui." : "Escolha artigos no separador Encomendar e toque em Finalizar. Cada nova encomenda da semana junta-se aqui."),
+        h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => setTab("enc") }, "Ir para Encomendar"))));
       return frag;
     }
+    const desde = docs.map((e) => e.criada).filter(Boolean).sort()[0];
     const titulo = "Encomenda Chico Maria · " + new Date().toLocaleDateString("pt-PT");
     let total = 0;
     const groups = groupBySupplier(lines);
-    const cards = groups.map(([f, ls]) => { const r = supplierCard(f, ls, { titulo, envio: true }); total += r.tot; return r.el; });
-    const porEnviar = () => groupBySupplier(draftLines()).filter(([f, ls]) => estadoEnvio(f, ls) !== "ok").map(([f]) => f);
-    const nEnv = groups.length - porEnviar().length;
+    const cards = groups.map(([f, ls]) => { const r = supplierCard(f, ls, { titulo, envio: true, key: "ativa", recebidos: rec, onToggle: (pid, v) => marcarRecebido(docs, pid, v) }); total += r.tot; return r.el; });
+    const nEnv = groups.filter(([f, ls]) => estadoEnvio(f, ls) === "ok").length, nRec = lines.filter((l) => rec[l.pid]).length;
+    frag.append(h("p", { class: "note", text: docs.length + (docs.length === 1 ? " encomenda" : " encomendas juntas") + " desde " + fmtD(desde) + ". Novas encomendas juntam-se aqui; artigos repetidos somam as quantidades." }));
     frag.append(h("div", { class: "tools" },
-      h("span", { class: "sub", text: lines.length + " artigos · " + groups.length + " fornecedores" + (total ? " · ≈ " + fmtE(total) + " estimado" : "") + " · " + nEnv + " de " + groups.length + " enviados" }),
+      h("span", { class: "sub", text: lines.length + " artigos · " + groups.length + " fornecedores" + (total ? " · ≈ " + fmtE(total) : "") + " · " + nEnv + " de " + groups.length + " enviados · " + nRec + " de " + lines.length + " recebidos" }),
       h("button", { class: "btn", onclick: () => copy(titulo + "\n\n" + groups.map(([f, ls]) => textFor(f, ls)).join("\n\n")) }, "Copiar tudo"),
-      pdfButton(() => ({ titulo, data: new Date().toISOString(), entrega: "", nota: (($("f-nota") || {}).value || "").trim(), groups }))));
+      pdfButton(() => ({ titulo, data: new Date().toISOString(), entrega: "", nota: "", groups }))));
     frag.append(...cards);
-    frag.append(h("p", { class: "note", text: "Os valores são estimativas sem IVA, só para artigos com preço na mesma unidade da encomenda." }));
-    // close order
-    const nota = h("textarea", { id: "f-nota", rows: 2, placeholder: "Ex.: menu de sexta, entregar antes das 10h" });
-    const btn = h("button", { class: "btn primary", disabled: !S.canWrite }, "Fechar encomenda");
-    let armed = false, tm;
+    frag.append(h("p", { class: "note", text: "Marque cada artigo quando chega. Os valores são estimativas sem IVA, só para artigos com preço na mesma unidade da encomenda." }));
+    // everything delivered: closes the week's order and keeps it in the history
+    // the first tap is kept for 6 s in S, so a refresh from another phone does not undo it
+    const rotulo = "Tudo entregue · fechar encomenda da semana";
+    const armadoTxt = (nRec < lines.length ? "Marca os " + (lines.length - nRec) + " artigos que faltam como recebidos. " : "") + "Tocar de novo para fechar";
+    const armado = () => S.armFecho && Date.now() - S.armFecho < 6000;
+    const btn = h("button", { class: "btn primary", disabled: !S.canWrite }, armado() ? armadoTxt : rotulo);
     btn.addEventListener("click", async () => {
-      if (!armed) {
-        const falta = porEnviar();
-        armed = true; btn.textContent = falta.length ? "Falta enviar a " + falta.slice(0, 3).join(", ") + (falta.length > 3 ? " e mais " + (falta.length - 3) : "") + ". Tocar de novo para fechar" : "Confirmar: guardar no histórico e limpar a lista";
-        tm = setTimeout(() => { armed = false; btn.textContent = "Fechar encomenda"; }, falta.length ? 7000 : 5000); return;
+      if (!armado()) {
+        S.armFecho = Date.now(); btn.textContent = armadoTxt;
+        setTimeout(() => { if (btn.isConnected && !armado()) btn.textContent = rotulo; }, 6100); return;
       }
-      clearTimeout(tm); btn.disabled = true; btn.textContent = "A guardar…";
+      S.armFecho = 0; btn.disabled = true; btn.textContent = "A fechar…";
       try {
-        const ls = draftLines(), enviados = {};
-        for (const [f, g] of groupBySupplier(ls)) if (estadoEnvio(f, g)) enviados[f] = S.envios.get(idEnvio(f)).em;
-        await S.db.collection("encomendas").add({ criada: new Date().toISOString(), por: S.uid || "", entrega: "", nota: nota.value.trim(), itens: ls.map(({ ordem, ...l }) => l), recebidos: {}, enviados });
-        for (const l of ls) { pend.delete(l.pid); await serial("r:" + l.pid, () => S.db.collection("rascunho").doc(l.pid).delete()); }
-        for (const id of [...S.envios.keys()]) await S.db.collection("envios").doc(id).delete().catch(() => {});
-        // each closed order counts how often its articles were ordered (Frequentes come from the last orders themselves)
-        const agora = new Date().toISOString();
-        for (const l of ls) {
-          const p = S.produtos.get(l.pid); if (!p) continue;
-          await serial("p:" + l.pid, () => S.db.collection("produtos").doc(l.pid).update({ vezes: (p.vezes || 0) + 1, ultima: agora })).catch(() => {});
+        const fecho = new Date().toISOString(), enviados = {};
+        for (const [f, g] of groups) if (estadoEnvio(f, g)) enviados[f] = S.envios.get(idEnvio(f)).em;
+        for (const e of ativas()) {
+          const recebidos = {}; for (const l of e.itens || []) recebidos[l.pid] = true;
+          await serial("e:" + e.id, () => S.db.collection("encomendas").doc(e.id).update({ fechada: true, fecho, recebidos, enviados: { ...(e.enviados || {}), ...enviados } }));
         }
-        toast("Encomenda guardada no histórico"); setTab("his");
-      } catch (e) { btn.disabled = false; btn.textContent = "Fechar encomenda"; armed = false; writeErr(e); }
+        for (const id of [...S.envios.keys()]) await S.db.collection("envios").doc(id).delete().catch(() => {});
+        toast("Encomenda da semana fechada e guardada no histórico"); setTab("his");
+      } catch (e) { btn.disabled = false; btn.textContent = rotulo; writeErr(e); }
     });
-    frag.append(h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Fechar encomenda" })),
-      h("div", { class: "form" }, costBox(lines), h("label", { for: "f-nota" }, "Nota", nota), btn)));
+    frag.append(h("div", { class: "card" }, h("div", { class: "card-h" }, h("h3", { text: "Fechar a semana" })), h("div", { class: "form" }, costBox(lines), btn)));
     return frag;
   }
 
@@ -559,32 +605,36 @@ button.cat .on-n { color: var(--accent); }
   function viewHis() {
     const frag = document.createDocumentFragment();
     if (!S.loaded.enc) { frag.append(emptyBox("A carregar o histórico…", "")); return frag; }
-    if (!S.encomendas.length) { frag.append(h("div", { class: "card" }, emptyBox("Ainda não há encomendas fechadas", "Quando fechar uma encomenda no Resumo, ela fica guardada aqui para marcar o que foi recebido."))); return frag; }
+    // orders closed together (same fecho) are one order; older ones are each their own
+    const grupos = new Map();
+    for (const e of fechadas()) { const k = e.fecho || e.id; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(e); }
+    if (!grupos.size) { frag.append(h("div", { class: "card" }, emptyBox("Ainda não há encomendas fechadas", "Quando tudo for entregue, feche a encomenda da semana no separador Ativa e ela fica guardada aqui."))); return frag; }
     resolveNames(S.encomendas.map((e) => e.por));
-    for (const e of S.encomendas) {
-      const itens = e.itens || [], rec = e.recebidos || {};
+    const lista = [...grupos].map(([k, docs]) => ({ k, docs, data: docs[0].fecho || docs[0].criada })).sort((a, b) => String(b.data).localeCompare(String(a.data)));
+    for (const { k, docs, data } of lista) {
+      const { lines: itens, rec } = juntar(docs);
       const nRec = itens.filter((l) => rec[l.pid]).length;
-      const open = S.open.has(e.id);
-      const who = S.names[e.por] ? " · " + S.names[e.por] : "";
-      const head = h("button", { class: "card-h", style: "width:100%;border:0;background:transparent;text-align:left", "aria-expanded": String(open), onclick: () => { open ? S.open.delete(e.id) : S.open.add(e.id); render(); } },
-        h("div", {}, h("h3", { text: fmtD(e.criada) }), h("div", { class: "tot", text: itens.length + " artigos" + (e.entrega ? " · entrega " + new Date(e.entrega + "T12:00").toLocaleDateString("pt-PT") : "") + who })),
+      const open = S.open.has(k);
+      const quem = [...new Set(docs.map((e) => S.names[e.por]).filter(Boolean))].join(", ");
+      const head = h("button", { class: "card-h", style: "width:100%;border:0;background:transparent;text-align:left", "aria-expanded": String(open), onclick: () => { open ? S.open.delete(k) : S.open.add(k); render(); } },
+        h("div", {}, h("h3", { text: fmtD(data) }), h("div", { class: "tot", text: itens.length + " artigos" + (docs.length > 1 ? " · " + docs.length + " encomendas" : "") + (quem ? " · " + quem : "") })),
         h("span", { class: "pill " + (nRec === itens.length && itens.length ? "ok" : "wait"), text: nRec === itens.length && itens.length ? "Tudo recebido" : nRec + "/" + itens.length + " recebidos" }));
       const card = h("div", { class: "card" }, head);
       if (open) {
-        if (e.nota) card.append(h("p", { class: "note", style: "padding-top:12px", text: "Nota: " + e.nota }));
-        const titulo = "Encomenda Chico Maria · " + new Date(e.criada).toLocaleDateString("pt-PT");
+        const notas = docs.map((e) => e.nota).filter(Boolean);
+        if (notas.length) card.append(h("p", { class: "note", style: "padding-top:12px", text: "Nota: " + notas.join(" · ") }));
+        const titulo = "Encomenda Chico Maria · " + new Date(data).toLocaleDateString("pt-PT");
+        const env = Object.assign({}, ...docs.map((e) => e.enviados || {}));
         const body = h("div", { style: "padding:0 10px 4px" });
-        for (const [f, ls] of groupBySupplier(itens)) {
-          body.append(supplierCard(f, ls, { titulo, key: e.id, recebidos: rec, enviadoEm: (e.enviados || {})[f], onToggle: (pid, v) => serial("e:" + e.id, () => S.db.collection("encomendas").doc(e.id).update({ recebidos: { [pid]: v } })).catch(writeErr) }).el);
-        }
+        for (const [f, ls] of groupBySupplier(itens)) body.append(supplierCard(f, ls, { titulo, key: "h" + slug(k), recebidos: rec, enviadoEm: env[f], onToggle: (pid, v) => marcarRecebido(docs, pid, v) }).el);
         card.append(body);
-        const pdfH = pdfButton(() => ({ titulo, data: e.criada, entrega: e.entrega, nota: e.nota, groups: groupBySupplier(itens) }));
-        const rep = h("button", { class: "btn", disabled: !S.canWrite, onclick: () => { for (const l of itens) if (S.produtos.has(l.pid)) setQty(l.pid, l.qtd); toast("Artigos copiados para a encomenda atual"); setTab("res"); } }, "Repetir esta encomenda");
+        const pdfH = pdfButton(() => ({ titulo, data, entrega: "", nota: notas.join(" · "), groups: groupBySupplier(itens) }));
+        const rep = h("button", { class: "btn", disabled: !S.canWrite, onclick: () => { let n = 0; for (const l of itens) if (S.produtos.has(l.pid)) { setQty(l.pid, l.qtd); n++; } S.filtro = "pedidos"; try { localStorage.setItem("filtro", "pedidos"); } catch (e) {} toast(n + (n === 1 ? " artigo na lista. Ajuste e toque em Finalizar." : " artigos na lista. Ajuste e toque em Finalizar.")); setTab("enc"); } }, "Repetir esta encomenda");
         const del = h("button", { class: "btn danger", disabled: !S.canWrite }, "Apagar");
         let armed = false;
         del.addEventListener("click", () => {
           if (!armed) { armed = true; del.classList.add("armed"); del.textContent = "Tocar de novo para apagar"; setTimeout(() => { armed = false; del.classList.remove("armed"); del.textContent = "Apagar"; }, 4000); return; }
-          S.db.collection("encomendas").doc(e.id).delete().then(() => toast("Encomenda apagada")).catch(writeErr);
+          Promise.all(docs.map((e) => S.db.collection("encomendas").doc(e.id).delete())).then(() => toast("Encomenda apagada")).catch(writeErr);
         });
         card.append(h("div", { class: "actions" }, pdfH, rep, del));
       }
