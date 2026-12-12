@@ -65,6 +65,16 @@ nav.tabs button[aria-selected="true"] { background: var(--accent); color: var(--
 .badge { font-family: var(--font-mono); font-size: 12px; background: var(--accent-soft); color: var(--accent); border-radius: 99px; padding: 0 7px; min-width: 22px; text-align: center; }
 nav.tabs button[aria-selected="true"] .badge { background: var(--paper); color: var(--accent); }
 
+.tabela-art { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); margin-top: 6px; }
+.tabela-art table { border-collapse: collapse; width: 100%; min-width: 860px; font-size: 14px; }
+.tabela-art th { position: sticky; top: 0; background: var(--bg); text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 6px; border-bottom: 1px solid var(--line); }
+.tabela-art td { padding: 2px 4px; border-bottom: 1px solid var(--line); }
+.tabela-art input, .tabela-art select { width: 100%; font: inherit; border: 1px solid transparent; border-radius: 6px; padding: 5px 6px; background: transparent; }
+.tabela-art input:focus, .tabela-art select:focus { border-color: var(--accent); background: var(--paper); outline: none; }
+.tabela-art .w-nome { min-width: 220px; } .tabela-art .w-forn { min-width: 150px; } .tabela-art .w-un { width: 70px; } .tabela-art .w-n { width: 80px; text-align: right; }
+.tabela-art input.vazio { background: #fff3c4; }
+.tabela-art input.aguarda { border-color: var(--line); } .tabela-art .gravado { background: var(--ok-soft, #dff3e4); } .tabela-art .erro { border-color: #c0392b; }
+.btn.mini { padding: 3px 9px; min-height: 0; }
 .tools { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding-block: 6px 0; }
 .search { flex: 1 1 160px; min-width: 0; padding: 6px 10px; font-size: 15px; border: 1px solid var(--line); background: var(--paper); border-radius: var(--radius); }
 .chips { display: flex; gap: 5px; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
@@ -274,6 +284,7 @@ button.cat .on-n { color: var(--accent); }
     render(); window.scrollTo(0, 0);
   }
   try { const a = JSON.parse(localStorage.getItem("abertas") || "[]"); if (Array.isArray(a)) S.abertas = new Set(a); } catch (e) {}
+  try { S.tabela = localStorage.getItem("art-tabela") === "1"; } catch (e) {}
   try { const t = localStorage.getItem("tab"); if (t) S.tab = t; const f = localStorage.getItem("filtro"); if (f) S.filtro = f; } catch (e) {}
   // the home page links straight to a tab (encomendas.html#his: what is still to be delivered)
   if (["enc", "res", "his", "art"].includes(location.hash.slice(1))) { S.tab = location.hash.slice(1); history.replaceState(null, "", location.pathname + location.search); }
@@ -655,12 +666,17 @@ button.cat .on-n { color: var(--accent); }
     const search = h("input", { id: "q-art", class: "search", type: "search", placeholder: "Procurar por nome, fornecedor ou categoria…", value: S.qa, "aria-label": "Procurar artigos" });
     const list = h("div");
     search.addEventListener("input", () => { S.qa = search.value; draw(); });
-    frag.append(h("div", { class: "tools" }, search));
+    const chipT = (k, label) => h("button", { class: "chip", "aria-pressed": String(k === "tabela" ? !!S.tabela : !!S.soFalta), onclick: () => {
+      if (k === "tabela") S.tabela = !S.tabela; else S.soFalta = !S.soFalta;
+      try { localStorage.setItem("art-tabela", S.tabela ? "1" : ""); } catch (e) {} render(); } }, label);
+    frag.append(h("div", { class: "tools" }, search, h("div", { class: "chips" }, chipT("tabela", "Tabela editável"), chipT("falta", "Só com campos em falta"))));
     frag.append(list);
+    const falta = (p) => !String(p.fornecedor || "").trim() || p.preco == null || p.preco === "" || !String(p.unidade || "").trim();
     function draw() {
       list.replaceChildren();
       const q = norm(S.qa.trim());
-      const ps = [...S.produtos.values()].filter((p) => !q || norm(p.nome + " " + p.fornecedor + " " + p.categoria).includes(q)).sort(sortProd);
+      const ps = [...S.produtos.values()].filter((p) => (!q || norm(p.nome + " " + p.fornecedor + " " + p.categoria).includes(q)) && (!S.soFalta || falta(p))).sort(sortProd);
+      if (S.tabela && ps.length) { list.append(tabelaArt(ps, falta)); return; }
       if (!ps.length) { list.append(emptyBox(S.produtos.size ? "Nenhum artigo encontrado" : "Ainda não há artigos", "Use o botão \"+ Novo artigo\" para acrescentar.")); return; }
       const freq = frequentes();
       list.append(h("p", { class: "note", style: "padding:0", text: ps.length + " artigos · " + ps.filter((p) => freq.has(p.id)).length + " nos frequentes (das últimas 4 encomendas ou marcados para estar sempre)" }));
@@ -673,6 +689,39 @@ button.cat .on-n { color: var(--accent); }
     }
     draw();
     return frag;
+  }
+  // editable table: every change is saved when the field is left (Enter or tab), one article at a time
+  function tabelaArt(ps, falta) {
+    const forns = [...new Set([...S.forn.map((x) => nomeNaApp(x)), ...[...S.produtos.values()].map((p) => p.fornecedor).filter(Boolean)])].sort((a, b) => a.localeCompare(b, "pt"));
+    const guardar = (p, campo, v, el) => {
+      if (campo === "preco" || campo === "habitual") { v = String(v).trim().replace(",", "."); v = v === "" ? null : Number(v); if (v != null && !isFinite(v)) { el.classList.add("erro"); toast("Número inválido"); return; } }
+      else v = String(v).trim();
+      if ((p[campo] ?? null) === v || (p[campo] ?? "") === v) return;
+      if (campo === "nome" && !v) { el.value = p.nome; return; }
+      el.classList.remove("erro"); el.classList.add("aguarda");
+      serial("p:" + p.id, () => S.db.collection("produtos").doc(p.id).update({ [campo]: v }))
+        .then(() => { el.classList.remove("aguarda"); el.classList.add("gravado"); setTimeout(() => el.classList.remove("gravado"), 900); })
+        .catch((e) => { el.classList.remove("aguarda"); el.classList.add("erro"); writeErr(e); });
+    };
+    const cel = (p, campo, attrs) => {
+      const v = p[campo], el = h("input", { ...attrs, value: v == null ? "" : campo === "preco" || campo === "habitual" ? String(v).replace(".", ",") : v, "aria-label": campo + " de " + p.nome });
+      el.addEventListener("change", () => guardar(p, campo, el.value, el));
+      el.addEventListener("keydown", (ev) => { if (ev.key === "Enter") el.blur(); });
+      if ((campo === "fornecedor" || campo === "preco" || campo === "unidade") && (v == null || v === "")) el.classList.add("vazio");
+      return h("td", {}, el);
+    };
+    const selCat = (p) => { const el = h("select", { "aria-label": "Categoria de " + p.nome }, catsOf([p]).map((c) => h("option", { value: c, selected: c === p.categoria }, c)));
+      el.addEventListener("change", () => guardar(p, "categoria", el.value, el)); return h("td", {}, el); };
+    const tb = h("tbody", {}, ps.map((p) => h("tr", { class: falta(p) ? "falta" : "" },
+      cel(p, "nome", { class: "w-nome" }), selCat(p), cel(p, "fornecedor", { list: "dl-forn-t", class: "w-forn" }),
+      cel(p, "unidade", { list: "dl-un", class: "w-un" }), cel(p, "habitual", { inputmode: "decimal", class: "w-n" }),
+      cel(p, "preco", { inputmode: "decimal", class: "w-n" }), cel(p, "precoUnidade", { list: "dl-un", class: "w-un" }),
+      h("td", {}, h("button", { class: "btn mini", type: "button", onclick: () => editor(p), "aria-label": "Abrir " + p.nome }, "…")))));
+    return h("div", {},
+      h("p", { class: "note", style: "padding:0", text: ps.length + " artigos · " + ps.filter(falta).length + " com fornecedor, unidade ou preço em falta (a amarelo). Cada campo grava ao sair dele." }),
+      h("datalist", { id: "dl-forn-t" }, forns.map((x) => h("option", { value: x }))),
+      h("datalist", { id: "dl-un" }, ["un", "kg", "g", "L", "ml", "cx", "saco", "garrafa"].map((x) => h("option", { value: x }))),
+      h("div", { class: "tabela-art" }, h("table", {}, h("thead", {}, h("tr", {}, ["Artigo", "Categoria", "Fornecedor", "Unidade", "Habitual", "Preço s/ IVA €", "Preço por", ""].map((t) => h("th", { text: t })))), tb)));
   }
   function editor(p) {
     const isNew = !p; p = p || { nome: "", categoria: S.cats[0] || "", unidade: "kg", habitual: null, fornecedor: "", preco: null, precoUnidade: "kg", obs: "", fixo: false };

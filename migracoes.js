@@ -1982,5 +1982,291 @@ window.MIGRACOES = [
   "frequentes": [
    "Vinhos"
   ]
+ },
+ {
+  "id": "2026-12-12-bar-licorosos-bebidas",
+  "categorias": [
+   "Licorosos",
+   "Bebidas"
+  ],
+  "novos": {
+   "macieira-cream": {
+    "nome": "Macieira Cream 70 cl",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "groselha": {
+    "nome": "Xarope de Groselha",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "per-se": {
+    "nome": "Per Se (bitter) 70 cl",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (2026-12-12). Nos cocktails conta 14 €/L: preencher fornecedor e preço."
+   },
+   "aperitivo-hernandez": {
+    "nome": "Aperitivo Hernandez",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "carranca-redondo": {
+    "nome": "Carranca Redondo",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "anis-albergaria": {
+    "nome": "Anis Albergaria",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "triple-sec-xarao": {
+    "nome": "Triple Sec Xarão",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "rum-william-hinton-moot": {
+    "nome": "Rum William Hinton Moot",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "rum-william-hinton-branco": {
+    "nome": "Rum William Hinton Branco 70 cl",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "vodka-casanova": {
+    "nome": "Vodka Casanova",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "bagaceira-sousete": {
+    "nome": "Bagaceira Sousete",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "arbun-medronho-aguardente": {
+    "nome": "Aguardente de Medronho Arbun",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (2026-12-12). Separado do Gin Arbun Medronho: confirmar se é outro produto."
+   },
+   "macieira-brandy": {
+    "nome": "Brandy Macieira 70 cl",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "aguardente-1920": {
+    "nome": "Aguardente 1920",
+    "categoria": "Bar",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "moscatel-setubal-bacalhoa": {
+    "nome": "Moscatel de Setúbal Bacalhôa",
+    "categoria": "Licorosos",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "reserva-dos-socios": {
+    "nome": "Marquês de Marialva Reserva dos Sócios",
+    "categoria": "Licorosos",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "porto-velhotes-tinto": {
+    "nome": "Porto Velhotes Tinto",
+    "categoria": "Licorosos",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "castello": {
+    "nome": "Água Castello 25 cl",
+    "categoria": "Bebidas",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "compal-pessego": {
+    "nome": "Compal Pêssego 20 cl",
+    "categoria": "Bebidas",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "compal-frutos-vermelhos": {
+    "nome": "Compal Frutos Vermelhos 20 cl",
+    "categoria": "Bebidas",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   },
+   "praxis-sem-alcool": {
+    "nome": "Cerveja Praxis sem Álcool 33 cl",
+    "categoria": "Bebidas",
+    "unidade": "un",
+    "habitual": null,
+    "fornecedor": "",
+    "preco": null,
+    "precoUnidade": "un",
+    "obs": "Novo (lista do Francisco, 2026-12-12): preencher fornecedor e preço."
+   }
+  },
+  "atualizar": {
+   "licor-de-cafe": {
+    "nome": "Licor de Café Tia Maria 70 cl"
+   },
+   "rum-william-hinton-smoked": {
+    "preco": 43,
+    "precoUnidade": "un",
+    "obs": "43 € a garrafa (Francisco, 2026-11-23)."
+   },
+   "arbun-medronho": {
+    "nome": "Gin Arbun 70 cl"
+   },
+   "amarguinha": {
+    "categoria": "Licorosos"
+   },
+   "licor-beirao": {
+    "categoria": "Licorosos"
+   },
+   "why-not-cola": {
+    "categoria": "Bebidas"
+   },
+   "why-not-limao": {
+    "categoria": "Bebidas"
+   },
+   "why-not-framboesa": {
+    "categoria": "Bebidas"
+   },
+   "why-not-roma-pepino": {
+    "categoria": "Bebidas"
+   },
+   "why-not-pessego": {
+    "categoria": "Bebidas"
+   },
+   "sumol-laranja": {
+    "categoria": "Bebidas"
+   },
+   "sumol-ananas": {
+    "categoria": "Bebidas"
+   },
+   "agua-pedras": {
+    "categoria": "Bebidas"
+   },
+   "pedras-limao": {
+    "categoria": "Bebidas"
+   },
+   "compal-laranja-algarve": {
+    "categoria": "Bebidas"
+   },
+   "compal-pera-rocha": {
+    "categoria": "Bebidas"
+   },
+   "ginger-beer": {
+    "categoria": "Bebidas"
+   },
+   "tonica-fever-tree": {
+    "categoria": "Bebidas"
+   },
+   "sagres-33": {
+    "categoria": "Bebidas"
+   },
+   "bandida": {
+    "categoria": "Bebidas"
+   },
+   "praxis-imperial-stout": {
+    "categoria": "Bebidas"
+   }
+  }
  }
 ];
