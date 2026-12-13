@@ -1,7 +1,8 @@
 // Supabase Edge Function "notificar": push notifications to the phones that turned them on (home page).
 // - { tipo: "encomenda", n }: called by encomendas.html after a Finalizar, with the team's session.
 // - { tipo: "lembrete" }: called by pg_cron (supabase/notificacoes.sql) with the x-cron-secret header.
-//   At 18:00 Lisbon on open days: what is missing today (temperaturas, limpezas, relógio de ponto).
+//   At 18:00 Lisbon on open days: what is missing today (temperaturas, limpezas, relógio de ponto),
+//   and on the month's last open day a reminder to count the stock (inventario.html).
 //   At 23:00 Lisbon: who is still clocked in.
 // Keys live in Supabase Vault (notif_vapid_publica, notif_vapid_privada, notif_cron), read through notif_segredos(),
 // which only the service role can run (supabase/notificacoes.sql). Deployed with verify_jwt off: it checks callers itself.
@@ -70,6 +71,14 @@ async function lembrete(agora: Date) {
   if (hora === 18) {
     const cfg = (await sb.from("docs").select("data").eq("col", "config").eq("id", "abertura").maybeSingle()).data?.data ?? null;
     if (!diaAberto(hoje, cfg, pics)) return { nada: "fechado hoje" };
+    // last open day of the month: stock count, unless one was already started from the 25th on
+    let inv: unknown = null;
+    const fim = new Date(Date.UTC(Number(hoje.slice(0, 4)), Number(hoje.slice(5, 7)), 0)).getUTCDate();
+    let ultimo = true;
+    for (let d = Number(hoje.slice(8, 10)) + 1; d <= fim; d++) if (diaAberto(hoje.slice(0, 8) + String(d).padStart(2, "0"), cfg, pics)) { ultimo = false; break; }
+    if (ultimo && !(await docs("inventarios")).some((x) => x.id >= hoje.slice(0, 8) + "25")) {
+      inv = await enviar("Inventário do mês", "Hoje é o último dia aberto do mês: contar o stock depois do serviço.", "inventario.html", "inventario-" + hoje.slice(0, 7));
+    }
     const temps = new Set((await docs("temperaturas")).map((d) => d.data).filter((t) => t.em && diaLx(new Date(t.em)) === hoje).map((t) => t.frio)).size;
     const limp = new Set((await docs("limpezas")).map((d) => d.data).filter((l) => l.dia === hoje).map((l) => l.area)).size;
     const entrou = pics.some((p) => p.tipo === "entrada" && diaLx(new Date(p.em)) === hoje);
@@ -78,8 +87,8 @@ async function lembrete(agora: Date) {
       limp < 4 ? "Limpezas: " + limp + " de 4" : "",
       !entrou ? "Relógio de ponto: ninguém picou a entrada" : "",
     ].filter(Boolean);
-    if (!falta.length) return { nada: "tudo registado" };
-    return enviar("Registos de hoje por fazer", falta.join(" · "), "./", "registos-" + hoje);
+    if (!falta.length) return { nada: "tudo registado", inv };
+    return { ...(await enviar("Registos de hoje por fazer", falta.join(" · "), "./", "registos-" + hoje)), inv };
   }
   if (hora === 23) {
     // last event of each person; still in when it is an entrada from today

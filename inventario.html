@@ -57,12 +57,18 @@
   const S = { db: null, prod: new Map(), cats: [], inv: [], enc: [], vendas: [], atual: null, q: "", soFalta: false, abertas: new Set(), arm: 0 };
   try { S.atual = localStorage.getItem("inv-atual"); } catch (e) {}
 
+  // where each article is counted: its own `zona`, or the default for its category
+  const ZONAS = ["Câmaras", "Cozinha", "Armazém", "Bar", "Garrafeira"];
+  const ZONA_CAT = { "Carne": "Câmaras", "Peixe e marisco": "Câmaras", "Laticínios e ovos": "Câmaras", "Legumes": "Câmaras", "Micro verdes": "Câmaras", "Fruta": "Câmaras", "Ervas aromáticas": "Câmaras", "Cogumelos": "Câmaras", "Gelados": "Câmaras", "Algas e plantas do mar": "Câmaras",
+    "Sal e especiarias": "Cozinha", "Azeite e óleos": "Cozinha", "Mercearia": "Armazém", "Padaria e massas": "Armazém", "Pastelaria e farinhas": "Armazém", "Limpeza e descartáveis": "Armazém", "Frutos secos": "Armazém", "Batata": "Armazém", "Bebidas": "Armazém",
+    "Bar": "Bar", "Licorosos": "Bar", "Vinhos": "Garrafeira" };
+  const zonaDe = (p) => (p && ZONAS.includes(p.zona) ? p.zona : ZONA_CAT[p && p.categoria] || "Armazém");
   const pctTxt = (x) => Math.round(x * 100) + "%";
   const hoje = () => diaKey(new Date());
   const precoDe = (p) => p ? precoArtigoPor(p, p.unidade) ?? (p.preco != null && p.preco !== "" && !isNaN(Number(p.preco)) ? Number(p.preco) : null) : null;
   const fmtData = (d) => new Date(d + "T12:00:00").toLocaleDateString("pt-PT", { day: "numeric", month: "long", year: "numeric" });
   const ordCat = (c) => { const i = S.cats.indexOf(c); return i < 0 ? 999 : i; };
-  const produtos = () => [...S.prod.values()].filter((p) => !p.arquivado).sort((a, b) => ordCat(a.categoria) - ordCat(b.categoria) || (a.ordem || 0) - (b.ordem || 0) || (a.nome || "").localeCompare(b.nome || "", "pt"));
+  const produtos = () => [...S.prod.values()].filter((p) => !p.arquivado).sort((a, b) => ZONAS.indexOf(zonaDe(a)) - ZONAS.indexOf(zonaDe(b)) || ordCat(a.categoria) - ordCat(b.categoria) || (a.ordem || 0) - (b.ordem || 0) || (a.nome || "").localeCompare(b.nome || "", "pt"));
   function valorDe(inv) {
     const porCat = {}; let total = 0, semPreco = 0;
     for (const [pid, q] of Object.entries(inv.contagem || {})) {
@@ -85,6 +91,15 @@
     return t;
   }
 
+  function mudarZona(p) {
+    const ov = h("div", { class: "overlay", onclick: (e) => { if (e.target === ov) ov.remove(); } });
+    ov.append(h("div", { class: "panel" }, h("div", { class: "form" }, h("strong", { text: p.nome }), h("small", { class: "note", text: "Onde se conta este artigo?" }),
+      h("div", { class: "chips" }, ZONAS.map((z) => h("button", { "aria-pressed": String(zonaDe(p) === z), onclick: async () => {
+        ov.remove(); try { await S.db.collection("produtos").doc(p.id).update({ zona: z }); toast(p.nome + " passa a contar-se em " + z); } catch (e) { toast("Não foi possível guardar."); }
+      } }, z))),
+      h("div", { class: "row-actions" }, h("button", { type: "button", class: "btn", onclick: () => ov.remove() }, "Fechar")))));
+    document.body.append(ov);
+  }
   async function nova() {
     const id = hoje();
     if (!S.inv.some((x) => x.id === id)) await S.db.collection("inventarios").doc(id).set({ data: id, criada: new Date().toISOString(), contagem: {}, fechado: false });
@@ -121,7 +136,7 @@
 
   function lista(m) {
     const aberta = S.inv.find((x) => !x.fechado);
-    m.append(h("p", { class: "note", text: "Conte o stock no fim de cada mês, de preferência no último dia de serviço. O valor do stock entra no custo real do mês: stock inicial + compras − stock final." }));
+    m.append(h("p", { class: "note", text: "Conte o stock no último dia aberto de cada mês, depois do serviço (a app lembra às 18h), zona a zona: câmaras, cozinha, armazém, bar e garrafeira. Toque no nome de um artigo para mudar a zona onde se conta. O valor do stock entra no custo real do mês: stock inicial + compras − stock final." }));
     m.append(h("div", { class: "tools" }, aberta ? h("button", { class: "btn primary", onclick: () => abrir(aberta.id) }, "Continuar a contagem de " + fmtData(aberta.id)) : h("button", { class: "btn primary", onclick: nova }, "Nova contagem hoje")));
     const fechadas = S.inv.filter((x) => x.fechado).sort((a, b) => b.id.localeCompare(a.id));
     if (!fechadas.length) { m.append(h("div", { class: "empty" }, h("strong", { text: "Ainda não há contagens fechadas" }))); return; }
@@ -139,14 +154,16 @@
     const pintar = () => {
       corpo.replaceChildren();
       const q = norm(S.q), ps = produtos().filter((p) => (!q || norm(p.nome).includes(q)) && (!S.soFalta || c[p.id] == null));
-      const grupos = new Map(); for (const p of ps) { const k = p.categoria || "Outros"; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); }
+      const grupos = new Map(); for (const p of ps) { const k = zonaDe(p); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); }
       for (const [cat, lst] of grupos) {
         const feitos = lst.filter((p) => c[p.id] != null).length;
         const d = h("details", { class: "grupo", open: q || S.abertas.has(cat) ? "" : null }, h("summary", {}, cat, h("small", { text: feitos + "/" + lst.length })));
         d.addEventListener("toggle", () => { d.open ? S.abertas.add(cat) : S.abertas.delete(cat); });
+        let catAnt = null;
         for (const p of lst) {
+          if (p.categoria !== catAnt) { catAnt = p.categoria; d.append(h("p", { class: "note", style: "margin:10px 0 0;font-weight:600", text: p.categoria || "Outros" })); }
           const inp = h("input", { inputmode: "decimal", value: c[p.id] != null ? String(c[p.id]).replace(".", ",") : "", placeholder: ant && ant.contagem && ant.contagem[p.id] != null ? String(ant.contagem[p.id]).replace(".", ",") : "", "aria-label": "Quantidade de " + p.nome });
-          const row = h("div", { class: "it" + (c[p.id] != null ? " feito" : "") }, h("div", {}, p.nome, h("small", { text: [p.fornecedor, precoDe(p) != null ? eur(precoDe(p)) + "/" + (p.unidade || "un") : "sem preço"].filter(Boolean).join(" · ") })),
+          const row = h("div", { class: "it" + (c[p.id] != null ? " feito" : "") }, h("div", { style: "cursor:pointer", onclick: () => mudarZona(p) }, p.nome, h("small", { text: [p.fornecedor, precoDe(p) != null ? eur(precoDe(p)) + "/" + (p.unidade || "un") : "sem preço"].filter(Boolean).join(" · ") })),
             h("div", { class: "q" }, inp, h("span", { class: "u", text: p.unidade || "un" })));
           inp.addEventListener("change", () => { const v = inp.value.trim() === "" ? null : num(inp.value); if (v != null && v < 0) return toast("Quantidade inválida"); c[p.id] = v; row.classList.toggle("feito", v != null); gravar(inv.id, p.id, v); pe(); });
           d.append(row);
