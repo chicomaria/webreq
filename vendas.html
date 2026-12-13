@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#eef1ee">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chico Maria">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="base.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="db.js"></script>
+<script src="ui.js"></script>
+<script src="dados.js"></script>
+<script src="painel.js"></script>
+<script src="precos.js"></script>
+<script src="fichas.js"></script>
+<title>Vendas e food cost · Chico Maria</title>
+<style>
+.kp { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 8px 0; }
+.kp div { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.kp b { display: block; font-family: var(--font-display); font-size: 24px; }
+.kp span { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.vt { width: 100%; border-collapse: collapse; font-size: 14px; }
+.vt th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 6px; border-bottom: 1px solid var(--line); }
+.vt td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.vt td.n, .vt th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vt tr.tap { cursor: pointer; }
+.vt small { color: var(--muted); display: block; }
+.vt .sem { color: var(--warn); font-weight: 600; }
+.vt .alto { color: #b3261e; font-weight: 700; }
+.sug { display: inline-flex; gap: 6px; align-items: center; margin-top: 3px; }
+.btn.mini { padding: 2px 8px; min-height: 0; font-size: 12px; }
+.lig-lista { display: grid; gap: 4px; max-height: 45vh; overflow: auto; margin-top: 6px; }
+.lig-lista button { text-align: left; border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 6px 8px; }
+.lig-lista small { color: var(--muted); }
+.ligados { display: grid; gap: 4px; }
+.ligados div { display: flex; gap: 6px; align-items: center; }
+.ligados input { width: 60px; }
+.scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><h1><a href="./" class="home" aria-label="Início">‹</a> Vendas e food cost</h1><span class="sub" id="sub">A ligar…</span></div>
+  </header>
+  <main id="main"></main>
+</div>
+<script>
+(async () => {
+  // Sales come from the POS (Zonesoft) SAF-T, one document per month in `vendas/{AAAA-MM}`.
+  // Each POS product (`pos/{código}`) is linked to what it costs: a recipe sheet, a wine (bottle or glass) or an order article,
+  // with a quantity (a menu can be several sheets). Food cost = Σ sold × cost ÷ sales without VAT.
+  const S = { db: null, fichas: [], ing: new Map(), prod: new Map(), vinhos: [], cfgV: { coposGarrafa: 5 }, vendas: [], pos: new Map(), mes: null, q: "", loaded: {} };
+  const F = fichasComuns(S, render);
+  try { S.mes = localStorage.getItem("vendas-mes"); } catch (e) {}
+
+  // ---------- costs ----------
+  const precoGarrafa = (a) => { if (!a || a.preco == null || a.preco === "" || isNaN(Number(a.preco))) return null; const b = baseDe(unidadePreco(a)); return !b || b[0] === "un" ? Number(a.preco) : null; };
+  const custoVinho = (w) => { const v = precoGarrafa(w && w.artigo ? S.prod.get(w.artigo) : null); return v != null ? v : w.custo ?? null; };
+  function alvo(l) {
+    if (l.tipo === "ficha") { const f = S.fichas.find((x) => x.id === l.id); if (!f) return null; const k = F.custo(f), vazia = !(f.ingredientes || []).length; return { nome: f.nome, tipo: f.tipo === "cocktail" ? "Cocktail" : "Ficha", custo: vazia ? null : k.total || !k.falta ? k.dose : null, falta: vazia ? 1 : k.falta }; }
+    if (l.tipo === "vinho" || l.tipo === "copo") { const w = S.vinhos.find((x) => x.id === l.id); if (!w) return null; const c = custoVinho(w); return { nome: w.nome + (l.tipo === "copo" ? " (copo)" : ""), tipo: l.tipo === "copo" ? "Copo de vinho" : "Vinho", custo: c == null ? null : l.tipo === "copo" ? c / (S.cfgV.coposGarrafa || 5) : c }; }
+    if (l.tipo === "artigo") { const p = S.prod.get(l.id); if (!p) return null; const v = precoArtigoPor(p, "un"); return { nome: p.nome, tipo: "Artigo", custo: v != null ? v : p.preco != null && p.preco !== "" ? Number(p.preco) : null }; }
+    return null;
+  }
+  // cost of one unit sold: null when nothing is linked, or a linked item has no cost yet
+  function custoPos(cod) {
+    const p = S.pos.get(cod);
+    if (!p) return { estado: "sem" };
+    if (p.semCusto) return { estado: "zero", custo: 0 };
+    const ls = p.liga || []; if (!ls.length) return { estado: "sem" };
+    let c = 0, incompleto = false;
+    for (const l of ls) { const a = alvo(l); if (!a || a.custo == null) { incompleto = true; continue; } c += a.custo * (l.q || 1); }
+    return { estado: incompleto ? "incompleto" : "ok", custo: incompleto && !c ? null : c };
+  }
+
+  // ---------- suggestions: closest sheet, wine or article by the words of the name ----------
+  const palavras = (s) => norm(s).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !["vinho", "copo", "dose", "com", "dos", "das", "the", "chico", "maria", "menu"].includes(w));
+  function candidatos() {
+    return [
+      ...S.fichas.map((f) => ({ tipo: "ficha", id: f.id, nome: f.nome, rot: f.tipo === "cocktail" ? "Cocktail" : "Ficha" + (f.atual ? " · carta" : "") })),
+      ...S.vinhos.map((w) => ({ tipo: "vinho", id: w.id, nome: w.nome, rot: "Vinho, garrafa" })),
+      ...S.vinhos.map((w) => ({ tipo: "copo", id: w.id, nome: w.nome, rot: "Vinho, copo" })),
+      ...[...S.prod.values()].filter((p) => { const b = baseDe(unidadePreco(p)); return !b || b[0] === "un"; }).map((p) => ({ tipo: "artigo", id: p.id, nome: p.nome, rot: "Artigo · " + (p.categoria || "") })),
+    ];
+  }
+  function sugestao(nome) {
+    const a = palavras(nome); if (!a.length) return null;
+    const copo = /copo/.test(norm(nome));
+    let best = null;
+    for (const c of candidatos()) {
+      if (c.tipo === "copo" && !copo) continue; if (c.tipo === "vinho" && copo) continue;
+      const b = palavras(c.nome); if (!b.length) continue;
+      const comum = a.filter((w) => b.some((x) => x === w || (w.length > 4 && x.startsWith(w.slice(0, 5))))).length;
+      if (!comum) continue;
+      const s = comum / Math.max(a.length, 2) + comum / b.length * 0.5 + (c.tipo === "ficha" ? 0.3 : 0);
+      if (!best || s > best.s) best = { ...c, s };
+    }
+    return best && best.s >= 0.9 ? best : null;
+  }
+
+  // ---------- SAF-T import ----------
+  async function lerFicheiro(file) {
+    let xml;
+    if (/\.zip$/i.test(file.name)) {
+      const z = await JSZip.loadAsync(file);
+      const x = Object.values(z.files).find((f) => /\.xml$/i.test(f.name));
+      if (!x) throw new Error("O zip não tem nenhum XML.");
+      xml = await x.async("string");
+    } else xml = await file.text();
+    const d = new DOMParser().parseFromString(xml, "application/xml");
+    const t = (el, tag) => { const x = el.getElementsByTagNameNS("*", tag)[0]; return x ? x.textContent.trim() : ""; };
+    const nif = t(d, "TaxRegistrationNumber");
+    const inicio = t(d, "StartDate");
+    if (!inicio) throw new Error("Não parece um SAF-T.");
+    const agg = new Map();
+    for (const inv of d.getElementsByTagNameNS("*", "Invoice")) {
+      if (t(inv, "InvoiceStatus") === "A") continue;
+      for (const l of inv.getElementsByTagNameNS("*", "Line")) {
+        const cod = t(l, "ProductCode"), q = Number(t(l, "Quantity")) || 0;
+        const v = (Number(t(l, "CreditAmount")) || 0) - (Number(t(l, "DebitAmount")) || 0);
+        const x = agg.get(cod) || { cod, nome: t(l, "ProductDescription").replace(/\s+/g, " "), qtd: 0, valor: 0, iva: t(l, "TaxPercentage") };
+        x.qtd += q; x.valor += v; agg.set(cod, x);
+      }
+    }
+    const produtos = [...agg.values()].map((x) => ({ ...x, qtd: Math.round(x.qtd * 100) / 100, valor: Math.round(x.valor * 100) / 100, iva: x.iva ? Number(x.iva) : null }));
+    return { mes: inicio.slice(0, 7), nif, produtos };
+  }
+  async function importar(file) {
+    try {
+      const r = await lerFicheiro(file);
+      const total = r.produtos.reduce((s, x) => s + x.valor, 0);
+      await S.db.collection("vendas").doc(r.mes).set({ mes: r.mes, nif: r.nif, produtos: r.produtos, total: Math.round(total * 100) / 100, importado: new Date().toISOString(), ficheiro: file.name });
+      // POS products not seen before get a document (name and VAT rate), so they can be linked
+      for (const x of r.produtos) if (!S.pos.has(x.cod)) await S.db.collection("pos").doc(x.cod).set({ nome: x.nome, iva: x.iva, liga: [] });
+      S.mes = r.mes; toast("Importado: " + r.produtos.length + " produtos de " + fmtMes(r.mes)); render();
+    } catch (e) { toast("Não foi possível ler o ficheiro: " + (e.message || e)); }
+  }
+  const fmtMes = (m) => new Date(m + "-15").toLocaleDateString("pt-PT", { month: "long", year: "numeric" });
+
+  // ---------- linking ----------
+  async function gravarLiga(cod, patch) {
+    const p = S.pos.get(cod) || {};
+    await S.db.collection("pos").doc(cod).set({ nome: p.nome || "", iva: p.iva ?? null, liga: [], ...p, ...patch });
+  }
+  function ligar(x) {
+    const p = S.pos.get(x.cod) || { nome: x.nome, liga: [] };
+    let liga = [...(p.liga || [])], semCusto = !!p.semCusto, q = "";
+    const ov = h("div", { class: "overlay", onclick: (e) => { if (e.target === ov) ov.remove(); } });
+    const painel = h("div", { class: "panel" }); ov.append(painel); document.body.append(ov);
+    function desenhar() {
+      const busca = h("input", { type: "search", placeholder: "Procurar ficha, vinho ou artigo", value: q });
+      const lista = h("div", { class: "lig-lista" });
+      const pintarLista = () => {
+        const qq = norm(q); lista.replaceChildren();
+        if (!qq) { const s = sugestao(x.nome); if (s) lista.append(h("p", { class: "note", text: "Sugestão:" }), opc(s)); return; }
+        candidatos().filter((c) => norm(c.nome).includes(qq)).slice(0, 30).forEach((c) => lista.append(opc(c)));
+      };
+      const opc = (c) => h("button", { type: "button", onclick: () => { liga.push({ tipo: c.tipo, id: c.id, q: 1 }); semCusto = false; q = ""; desenhar(); } }, c.nome, h("small", { text: " · " + c.rot }));
+      busca.addEventListener("input", () => { q = busca.value; pintarLista(); });
+      const ligados = h("div", { class: "ligados" }, liga.map((l, i) => {
+        const a = alvo(l), qi = h("input", { inputmode: "decimal", value: String(l.q || 1).replace(".", ","), "aria-label": "Quantidade" });
+        qi.addEventListener("change", () => { liga[i].q = num(qi.value) || 1; desenhar(); });
+        return h("div", {}, qi, h("span", { style: "flex:1" }, a ? a.nome : "(apagado)", h("small", { text: " · " + (a ? a.tipo + " · " + (a.custo == null ? "sem custo" : eur(a.custo)) : "") })),
+          h("button", { type: "button", class: "btn mini danger", onclick: () => { liga.splice(i, 1); desenhar(); } }, "Tirar"));
+      }));
+      const sc = h("input", { type: "checkbox" }); sc.checked = semCusto; sc.addEventListener("change", () => { semCusto = sc.checked; if (semCusto) liga = []; desenhar(); });
+      painel.replaceChildren(h("div", { class: "form" },
+        h("strong", { text: x.nome }), h("small", { class: "note", text: "Código " + x.cod + " no Zonesoft · IVA " + (x.iva ?? "?") + "% · vendidos " + fmtNum(x.qtd) }),
+        liga.length ? ligados : h("p", { class: "note", text: semCusto ? "Marcado sem custo." : "Ainda sem ligação. Um menu pode ter várias fichas; a quantidade é por cada unidade vendida (ex.: ½ arroz = 0,5)." }),
+        busca, lista,
+        h("label", { class: "chk" }, sc, "Não tem custo de produto (serviço, taxa, extra)"),
+        h("div", { class: "row-actions" }, h("button", { type: "button", class: "btn", onclick: () => ov.remove() }, "Cancelar"),
+          h("button", { type: "button", class: "btn primary", onclick: async () => { try { await gravarLiga(x.cod, { liga, semCusto }); ov.remove(); toast("Ligação guardada"); } catch (e) { toast("Não foi possível guardar."); } } }, "Guardar"))));
+      pintarLista(); busca.focus();
+    }
+    desenhar();
+  }
+
+  // ---------- page ----------
+  function render() {
+    const m = $("main"); m.replaceChildren();
+    if (!S.db) { m.append(h("div", { class: "empty" }, h("strong", { text: S.db === false ? "Sem ligação à base de dados" : "A carregar…" }))); return; }
+    const meses = S.vendas.map((v) => v.mes).sort().reverse();
+    if (!meses.includes(S.mes)) S.mes = meses[0] || null;
+    const fi = h("input", { type: "file", accept: ".xml,.zip", hidden: true }); fi.addEventListener("change", () => fi.files[0] && importar(fi.files[0]));
+    const sel = h("select", { "aria-label": "Mês" }, meses.map((x) => h("option", { value: x, selected: x === S.mes }, fmtMes(x))));
+    sel.addEventListener("change", () => { S.mes = sel.value; try { localStorage.setItem("vendas-mes", S.mes); } catch (e) {} render(); });
+    m.append(h("div", { class: "tools" }, meses.length ? sel : null, h("button", { class: "btn primary", onclick: () => fi.click() }, "Importar SAF-T do mês"), fi));
+    const v = S.vendas.find((x) => x.mes === S.mes);
+    if (!v) { m.append(h("div", { class: "card empty" }, h("strong", { text: "Ainda sem vendas" }), "Importe o SAF-T do Zonesoft (o ficheiro .zip ou .xml que a SpClick envia à contabilidade).")); return; }
+    const linhas = (v.produtos || []).map((x) => { const c = custoPos(x.cod); return { ...x, c, custoT: c.custo != null ? c.custo * x.qtd : null }; });
+    const comCusto = linhas.filter((l) => l.c.estado === "ok" || l.c.estado === "zero");
+    const vendasCom = comCusto.reduce((s, l) => s + l.valor, 0), custoCom = comCusto.reduce((s, l) => s + l.custoT, 0);
+    const semLig = linhas.filter((l) => l.c.estado === "sem" || l.c.estado === "incompleto");
+    m.append(h("div", { class: "kp" },
+      h("div", {}, h("b", { text: eur(v.total, 0) }), h("span", { text: "Vendas sem IVA" })),
+      h("div", {}, h("b", { text: vendasCom ? pctTxt(custoCom / vendasCom) : "—" }), h("span", { text: "Food cost" })),
+      h("div", {}, h("b", { text: eur(custoCom, 0) }), h("span", { text: "Custo dos produtos" })),
+      h("div", {}, h("b", { text: pctTxt(v.total ? vendasCom / v.total : 0) }), h("span", { text: "Das vendas com custo" }))));
+    m.append(h("p", { class: "note", text: semLig.length + " de " + linhas.length + " produtos ainda sem custo (" + eur(semLig.reduce((s, l) => s + l.valor, 0), 0) + " em vendas). O food cost conta só os que têm. Toque num produto para o ligar." }));
+    const busca = h("input", { type: "search", class: "search", placeholder: "Procurar produto", value: S.q });
+    busca.addEventListener("input", () => { S.q = busca.value; pintar(); });
+    m.append(h("div", { class: "tools" }, busca));
+    const tb = h("tbody");
+    const pintar = () => {
+      tb.replaceChildren();
+      const q = norm(S.q);
+      for (const l of linhas.filter((l) => !q || norm(l.nome).includes(q)).sort((a, b) => b.valor - a.valor)) {
+        const p = S.pos.get(l.cod) || {}, pct = l.custoT != null && l.valor ? l.custoT / l.valor : null;
+        const lig = (p.liga || []).map((x) => { const a = alvo(x); return a ? ((x.q && x.q !== 1) ? fmtNum(x.q) + "× " : "") + a.nome : "?"; }).join(" + ");
+        const s = l.c.estado === "sem" ? sugestao(l.nome) : null;
+        tb.append(h("tr", { class: "tap", onclick: () => ligar(l) },
+          h("td", {}, l.nome, h("small", { class: l.c.estado === "ok" || l.c.estado === "zero" ? "" : "sem", text: p.semCusto ? "sem custo" : lig ? lig + (l.c.estado === "incompleto" ? " · falta custo" : "") : "por ligar" }),
+            s ? h("span", { class: "sug" }, h("small", { text: "→ " + s.nome }), h("button", { class: "btn mini", onclick: (e) => { e.stopPropagation(); gravarLiga(l.cod, { liga: [{ tipo: s.tipo, id: s.id, q: 1 }], semCusto: false }); } }, "Ligar")) : null),
+          h("td", { class: "n", text: fmtNum(l.qtd) }), h("td", { class: "n", text: eur(l.valor) }),
+          h("td", { class: "n", text: l.c.custo != null ? eur(l.c.custo) : "—" }),
+          h("td", { class: "n" + (pct > 0.35 ? " alto" : ""), text: pct == null ? "—" : pctTxt(pct) }),
+          h("td", { class: "n", text: l.iva != null ? l.iva + "%" : "" })));
+      }
+    };
+    pintar();
+    m.append(h("div", { class: "card scroll" }, h("table", { class: "vt" }, h("thead", {}, h("tr", {}, ["Produto no Zonesoft", "Vendidos", "Vendas s/ IVA", "Custo un.", "Food cost", "IVA"].map((t, i) => h("th", { class: i ? "n" : "", text: t })))), tb)));
+    m.append(h("p", { class: "note", text: "Custo das fichas: custo por dose. Vinho: custo da garrafa; copo: garrafa ÷ " + (S.cfgV.coposGarrafa || 5) + " copos. A vermelho, food cost acima de 35%." }));
+  }
+
+  render();
+  const db = await abrirPainel();
+  if (!db) { S.db = false; render(); return; }
+  S.db = db; $("sub").textContent = "Do Zonesoft às fichas";
+  const re = agendar(render);
+  db.collection("vendas").onSnapshot((s) => { S.vendas = s.docs.map((d) => ({ id: d.id, ...d.data() })); re(); });
+  db.collection("pos").onSnapshot((s) => { S.pos = new Map(s.docs.map((d) => [d.id, d.data()])); re(); });
+  db.collection("fichas").onSnapshot((s) => { S.fichas = s.docs.map((d) => ({ id: d.id, ...d.data() })); re(); });
+  db.collection("ingredientes").onSnapshot((s) => { S.ing = new Map(s.docs.map((d) => [d.id, d.data()])); re(); });
+  db.collection("produtos").onSnapshot((s) => { S.prod = new Map(s.docs.map((d) => [d.id, { id: d.id, ...d.data() }])); re(); });
+  db.collection("vinhos").onSnapshot((s) => { S.vinhos = s.docs.map((d) => ({ id: d.id, ...d.data() })); re(); });
+  db.doc("config/vinhos").onSnapshot((s) => { if (s.exists) S.cfgV = { ...S.cfgV, ...s.data() }; re(); });
+})();
+</script>
+</body>
+</html>
