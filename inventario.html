@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#eef1ee">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chico Maria">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="base.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="db.js"></script>
+<script src="ui.js"></script>
+<script src="dados.js"></script>
+<script src="painel.js"></script>
+<script src="precos.js"></script>
+<title>Inventário · Chico Maria</title>
+<style>
+.kp { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 8px 0; }
+.kp div { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.kp b { display: block; font-family: var(--font-display); font-size: 24px; }
+.kp span { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.it { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 7px 2px; border-bottom: 1px solid var(--line); }
+.it small { display: block; color: var(--muted); font-size: 12px; }
+.it .q { display: flex; align-items: center; gap: 6px; }
+.it input { width: 78px; text-align: right; font-size: 17px; padding: 6px 8px; }
+.it .u { width: 42px; font-size: 12px; color: var(--muted); }
+.it.feito input { background: var(--ok-soft); }
+.vt { width: 100%; border-collapse: collapse; font-size: 14px; }
+.vt th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 6px; border-bottom: 1px solid var(--line); }
+.vt td { padding: 6px; border-bottom: 1px solid var(--line); }
+.vt .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vt tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
+.barra { position: sticky; bottom: 0; background: var(--paper); border-top: 1px solid var(--line); padding: 10px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.barra span { flex: 1; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><h1><a href="./" class="home" aria-label="Início">‹</a> Inventário</h1><span class="sub" id="sub">A ligar…</span></div>
+  </header>
+  <main id="main"></main>
+</div>
+<script>
+(async () => {
+  // A count is one document in `inventarios/{AAAA-MM-DD}`: { data, contagem: {artigo: quantidade na unidade do artigo}, fechado, valor, porCat, precos }.
+  // Closing a count freezes the prices, so the value of an old count does not move when prices change.
+  // Real cost of goods between two counts = stock inicial + compras (encomendas fechadas no período) − stock final.
+  const S = { db: null, prod: new Map(), cats: [], inv: [], enc: [], vendas: [], atual: null, q: "", soFalta: false, abertas: new Set(), arm: 0 };
+  try { S.atual = localStorage.getItem("inv-atual"); } catch (e) {}
+
+  const pctTxt = (x) => Math.round(x * 100) + "%";
+  const hoje = () => diaKey(new Date());
+  const precoDe = (p) => p ? precoArtigoPor(p, p.unidade) ?? (p.preco != null && p.preco !== "" && !isNaN(Number(p.preco)) ? Number(p.preco) : null) : null;
+  const fmtData = (d) => new Date(d + "T12:00:00").toLocaleDateString("pt-PT", { day: "numeric", month: "long", year: "numeric" });
+  const ordCat = (c) => { const i = S.cats.indexOf(c); return i < 0 ? 999 : i; };
+  const produtos = () => [...S.prod.values()].filter((p) => !p.arquivado).sort((a, b) => ordCat(a.categoria) - ordCat(b.categoria) || (a.ordem || 0) - (b.ordem || 0) || (a.nome || "").localeCompare(b.nome || "", "pt"));
+  function valorDe(inv) {
+    const porCat = {}; let total = 0, semPreco = 0;
+    for (const [pid, q] of Object.entries(inv.contagem || {})) {
+      if (!q) continue;
+      const p = S.prod.get(pid), pr = inv.fechado && inv.precos && inv.precos[pid] != null ? inv.precos[pid] : precoDe(p);
+      if (pr == null) { semPreco++; continue; }
+      const v = q * pr, c = (p && p.categoria) || "Outros"; porCat[c] = (porCat[c] || 0) + v; total += v;
+    }
+    return { total, porCat, semPreco };
+  }
+  const anterior = (inv) => S.inv.filter((x) => x.fechado && x.id < inv.id).sort((a, b) => b.id.localeCompare(a.id))[0] || null;
+  // purchases between two counts, valued at the price on the order line
+  function compras(desde, ate) {
+    let t = 0;
+    for (const e of S.enc) {
+      const d = String(e.fecho || e.criada || "").slice(0, 10);
+      if (!d || d <= desde || d > ate) continue;
+      for (const l of e.itens || []) { const pr = precoArtigoPor(l, l.unidade) ?? (l.preco != null && !isNaN(Number(l.preco)) ? Number(l.preco) : null); if (pr != null && l.qtd) t += l.qtd * pr; }
+    }
+    return t;
+  }
+
+  async function nova() {
+    const id = hoje();
+    if (!S.inv.some((x) => x.id === id)) await S.db.collection("inventarios").doc(id).set({ data: id, criada: new Date().toISOString(), contagem: {}, fechado: false });
+    abrir(id);
+  }
+  function abrir(id) { S.atual = id; try { localStorage.setItem("inv-atual", id); } catch (e) {} render(); scrollTo(0, 0); }
+  async function gravar(id, pid, q) {
+    try { await S.db.collection("inventarios").doc(id).update({ contagem: { [pid]: q } }); } catch (e) { toast("Não foi possível guardar. Tente de novo."); }
+  }
+  async function fechar(inv) {
+    const precos = {}; for (const pid of Object.keys(inv.contagem || {})) { const p = precoDe(S.prod.get(pid)); if (p != null) precos[pid] = Math.round(p * 10000) / 10000; }
+    const v = valorDe({ ...inv, fechado: true, precos });
+    await S.db.collection("inventarios").doc(inv.id).update({ fechado: true, fechadoEm: new Date().toISOString(), precos, valor: Math.round(v.total * 100) / 100, porCat: v.porCat });
+    toast("Contagem fechada: " + eur(v.total, 0) + " em stock");
+  }
+  function csv(inv) {
+    const linhas = [["Artigo", "Categoria", "Unidade", "Quantidade", "Preço unitário", "Valor"]];
+    for (const p of produtos()) {
+      const q = (inv.contagem || {})[p.id]; if (!q) continue;
+      const pr = inv.precos && inv.precos[p.id] != null ? inv.precos[p.id] : precoDe(p);
+      linhas.push([p.nome, p.categoria || "", p.unidade || "", q, pr ?? "", pr != null ? Math.round(q * pr * 100) / 100 : ""]);
+    }
+    const txt = "﻿" + linhas.map((l) => l.map((x) => { const s = typeof x === "number" ? String(x).replace(".", ",") : String(x); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(";")).join("\r\n");
+    const a = h("a", { href: URL.createObjectURL(new Blob([txt], { type: "text/csv;charset=utf-8" })), download: "inventario-" + inv.id + ".csv" }); document.body.append(a); a.click(); a.remove();
+  }
+
+  function render() {
+    const m = $("main"); m.replaceChildren();
+    if (!S.db) { m.append(h("div", { class: "empty" }, h("strong", { text: S.db === false ? "Sem ligação à base de dados" : "A carregar…" }))); return; }
+    const inv = S.inv.find((x) => x.id === S.atual);
+    if (!inv) return lista(m);
+    inv.fechado ? resumo(m, inv) : contar(m, inv);
+  }
+
+  function lista(m) {
+    const aberta = S.inv.find((x) => !x.fechado);
+    m.append(h("p", { class: "note", text: "Conte o stock no fim de cada mês, de preferência no último dia de serviço. O valor do stock entra no custo real do mês: stock inicial + compras − stock final." }));
+    m.append(h("div", { class: "tools" }, aberta ? h("button", { class: "btn primary", onclick: () => abrir(aberta.id) }, "Continuar a contagem de " + fmtData(aberta.id)) : h("button", { class: "btn primary", onclick: nova }, "Nova contagem hoje")));
+    const fechadas = S.inv.filter((x) => x.fechado).sort((a, b) => b.id.localeCompare(a.id));
+    if (!fechadas.length) { m.append(h("div", { class: "empty" }, h("strong", { text: "Ainda não há contagens fechadas" }))); return; }
+    const tb = h("tbody");
+    for (const x of fechadas) { const n = Object.values(x.contagem || {}).filter(Boolean).length; tb.append(h("tr", { class: "tap", style: "cursor:pointer", onclick: () => abrir(x.id) }, h("td", { text: fmtData(x.id) }), h("td", { class: "n", text: n + " artigos" }), h("td", { class: "n", text: eur(x.valor, 0) }))); }
+    m.append(h("div", { class: "scroll" }, h("table", { class: "vt" }, h("thead", {}, h("tr", {}, h("th", { text: "Contagem" }), h("th", { class: "n", text: "Contados" }), h("th", { class: "n", text: "Valor" }))), tb)));
+  }
+
+  function contar(m, inv) {
+    const ant = anterior(inv), c = inv.contagem || {};
+    const busca = h("input", { type: "search", class: "search", placeholder: "Procurar artigo", value: S.q });
+    const chip = h("button", { "aria-pressed": String(S.soFalta), onclick: () => { S.soFalta = !S.soFalta; render(); } }, "Só por contar");
+    m.append(h("div", { class: "tools" }, h("button", { class: "btn", onclick: () => abrir(null) }, "‹ Contagens"), busca), h("div", { class: "chips" }, chip));
+    const corpo = h("div"); m.append(corpo);
+    const pintar = () => {
+      corpo.replaceChildren();
+      const q = norm(S.q), ps = produtos().filter((p) => (!q || norm(p.nome).includes(q)) && (!S.soFalta || c[p.id] == null));
+      const grupos = new Map(); for (const p of ps) { const k = p.categoria || "Outros"; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(p); }
+      for (const [cat, lst] of grupos) {
+        const feitos = lst.filter((p) => c[p.id] != null).length;
+        const d = h("details", { class: "grupo", open: q || S.abertas.has(cat) ? "" : null }, h("summary", {}, cat, h("small", { text: feitos + "/" + lst.length })));
+        d.addEventListener("toggle", () => { d.open ? S.abertas.add(cat) : S.abertas.delete(cat); });
+        for (const p of lst) {
+          const inp = h("input", { inputmode: "decimal", value: c[p.id] != null ? String(c[p.id]).replace(".", ",") : "", placeholder: ant && ant.contagem && ant.contagem[p.id] != null ? String(ant.contagem[p.id]).replace(".", ",") : "", "aria-label": "Quantidade de " + p.nome });
+          const row = h("div", { class: "it" + (c[p.id] != null ? " feito" : "") }, h("div", {}, p.nome, h("small", { text: [p.fornecedor, precoDe(p) != null ? eur(precoDe(p)) + "/" + (p.unidade || "un") : "sem preço"].filter(Boolean).join(" · ") })),
+            h("div", { class: "q" }, inp, h("span", { class: "u", text: p.unidade || "un" })));
+          inp.addEventListener("change", () => { const v = inp.value.trim() === "" ? null : num(inp.value); if (v != null && v < 0) return toast("Quantidade inválida"); c[p.id] = v; row.classList.toggle("feito", v != null); gravar(inv.id, p.id, v); pe(); });
+          d.append(row);
+        }
+        corpo.append(d);
+      }
+      if (!ps.length) corpo.append(h("div", { class: "empty" }, h("strong", { text: "Nada para mostrar" })));
+    };
+    busca.addEventListener("input", () => { S.q = busca.value; pintar(); });
+    const info = h("span"), btF = h("button", { class: "btn primary" });
+    const pe = () => { const v = valorDe(inv), n = Object.values(c).filter((x) => x != null).length; info.textContent = n + " de " + produtos().length + " contados · " + eur(v.total, 0); btF.textContent = Date.now() - S.arm < 5000 ? "Tocar de novo para fechar" : "Fechar contagem"; };
+    btF.addEventListener("click", async () => { if (Date.now() - S.arm > 5000) { S.arm = Date.now(); pe(); setTimeout(pe, 5100); return; } S.arm = 0; await fechar(inv); });
+    pintar(); pe();
+    m.append(h("div", { class: "barra" }, info, h("button", { class: "btn", onclick: () => csv(inv) }, "Exportar"), btF));
+  }
+
+  function resumo(m, inv) {
+    const ant = anterior(inv), v = valorDe(inv);
+    m.append(h("div", { class: "tools" }, h("button", { class: "btn", onclick: () => abrir(null) }, "‹ Contagens"), h("strong", { text: "Contagem de " + fmtData(inv.id) })));
+    const kp = [h("div", {}, h("b", { text: eur(v.total, 0) }), h("span", { text: "Valor em stock" }))];
+    if (ant) {
+      const cp = compras(ant.id, inv.id), cons = (ant.valor || 0) + cp - v.total;
+      const mes = inv.id.slice(0, 7), vd = S.vendas.find((x) => x.mes === mes);
+      kp.push(h("div", {}, h("b", { text: eur(ant.valor, 0) }), h("span", { text: "Stock em " + fmtData(ant.id) })),
+        h("div", {}, h("b", { text: eur(cp, 0) }), h("span", { text: "Compras (encomendas)" })),
+        h("div", {}, h("b", { text: eur(cons, 0) }), h("span", { text: "Consumo real" })));
+      if (vd && vd.total) kp.push(h("div", {}, h("b", { text: pctTxt(cons / vd.total) }), h("span", { text: "Custo real ÷ vendas" })));
+    }
+    m.append(h("div", { class: "kp" }, kp));
+    if (ant) m.append(h("p", { class: "note", text: "As compras são as encomendas fechadas entre as duas contagens, ao preço de cada artigo. Quando as faturas estiverem a entrar, passam a contar as faturas." }));
+    else m.append(h("p", { class: "note", text: "É a primeira contagem: o consumo real aparece a partir da próxima." }));
+    if (v.semPreco) m.append(h("p", { class: "note falta", text: v.semPreco + " artigos contados não têm preço e ficaram fora do valor." }));
+    const tb = h("tbody"); for (const [c, x] of Object.entries(v.porCat).sort((a, b) => ordCat(a[0]) - ordCat(b[0]))) tb.append(h("tr", {}, h("td", { text: c }), h("td", { class: "n", text: ant && ant.porCat ? eur(ant.porCat[c] || 0, 0) : "" }), h("td", { class: "n", text: eur(x, 0) })));
+    m.append(h("div", { class: "scroll" }, h("table", { class: "vt" }, h("thead", {}, h("tr", {}, h("th", { text: "Categoria" }), h("th", { class: "n", text: ant ? "Anterior" : "" }), h("th", { class: "n", text: "Agora" }))), tb,
+      h("tfoot", {}, h("tr", {}, h("td", { text: "Total" }), h("td", { class: "n", text: ant ? eur(ant.valor, 0) : "" }), h("td", { class: "n", text: eur(v.total, 0) }))))));
+    m.append(h("div", { class: "tools" }, h("button", { class: "btn primary", onclick: () => csv(inv) }, "Exportar CSV"),
+      h("button", { class: "btn", onclick: async () => { await S.db.collection("inventarios").doc(inv.id).update({ fechado: false }); toast("Contagem reaberta"); } }, "Reabrir para corrigir")));
+  }
+
+  render();
+  const db = await abrirPainel();
+  if (!db) { S.db = false; render(); return; }
+  S.db = db; $("sub").textContent = "Contagem de stock";
+  const re = agendar(render);
+  db.collection("inventarios").onSnapshot((s) => { S.inv = s.docs.map((d) => ({ id: d.id, ...d.data() })); re(); });
+  db.collection("produtos").onSnapshot((s) => { S.prod = new Map(s.docs.map((d) => [d.id, { id: d.id, ...d.data() }])); re(); });
+  db.collection("encomendas").onSnapshot((s) => { S.enc = s.docs.map((d) => ({ id: d.id, ...d.data() })); re(); });
+  db.collection("vendas").onSnapshot((s) => { S.vendas = s.docs.map((d) => ({ id: d.id, ...d.data() })); re(); });
+  db.doc("config/categorias").onSnapshot((s) => { S.cats = s.exists && Array.isArray(s.data().lista) ? s.data().lista : []; re(); });
+})();
+</script>
+</body>
+</html>
