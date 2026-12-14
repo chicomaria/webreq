@@ -60,7 +60,7 @@ table.data td.n small { display: block; font-size: 10px; font-family: var(--font
 <script>
 (async () => {
   const FIXOS = [["guilherme", "Guilherme"], ["tiago", "Tiago"], ["vanessa", "Vanessa"], ["francisco", "Francisco"]];
-  const S = { db: null, loaded: { eq: false, pic: false }, equipa: [], pics: [], tab: "picar", mes: mesKey(new Date().toISOString()), busy: new Set() };
+  const S = { db: null, loaded: { eq: false, pic: false }, equipa: [], pics: [], temps: [], limp: [], tab: "picar", mes: mesKey(new Date().toISOString()), busy: new Set() };
   try { const t = localStorage.getItem("hor-tab"); if (t) S.tab = t; } catch (e) {}
   document.querySelectorAll("nav.tabs button").forEach((b) => b.addEventListener("click", () => { S.tab = b.dataset.tab; try { localStorage.setItem("hor-tab", S.tab); } catch (e) {} render(); }));
   const fmtH = (min) => { const m = Math.round(min); return Math.floor(m / 60) + "h" + pad(m % 60); };
@@ -100,14 +100,36 @@ table.data td.n small { display: block; font-size: 10px; font-family: var(--font
     // the card may be a minute old (another phone, or 01:00 passing): do what it showed, or show the new state first
     if (a.tipo !== mostrado) { toast("O registo de " + p.nome + " mudou. Confirme no botão."); render(); return; }
     S.busy.add(p.id); render();
+    const turno = ultima(p.id); // before a saída: the entrada it closes (the cleaning belongs to that day, even after midnight)
     const em = new Date().toISOString(), base = { pessoa: p.id, nome: p.nome, extra: !!p.extra, tipo: a.tipo, em, dia: diaKey(em), mes: mesKey(em) };
     try {
       // a late exit takes the place of the automatic one (same document, so there is never a second saída)
       if (a.tardia) await S.db.collection("picagens").doc(a.tardia).set({ ...base, corrigido: true });
       else await S.db.collection("picagens").doc(newId()).set(base);
       toast((a.tipo === "entrada" ? "Entrada" : "Saída") + " de " + p.nome + " às " + hora(em));
+      lembrarRegistos(a.tipo, p.id, a.tipo === "saida" && turno ? diaKey(turno.em) : base.dia);
     } catch (e) { toast("Não foi possível registar. Tente de novo."); }
     setTimeout(() => { S.busy.delete(p.id); render(); }, 1500);
+  }
+  // the right moment for the day's records: the first entrada asks for the temperatures, the last saída for the cleaning
+  function lembrarRegistos(tipo, pid, dia) {
+    if (tipo === "entrada") {
+      const primeira = !S.pics.some((x) => x.tipo === "entrada" && x.pessoa !== pid && diaKey(x.em) === dia);
+      const temps = new Set(S.temps.filter((t) => t.dia === dia).map((t) => t.frio)).size;
+      if (primeira && temps < 6) pergunta("Primeira entrada do dia", "Faltam " + (6 - temps) + " de 6 temperaturas de hoje. Fazer agora?", "Fazer temperaturas", "temperaturas.html");
+      return;
+    }
+    // the saída just written is not in S.pics yet: someone else still in means this was not the last one
+    const outros = naCasa(S.pics).filter((x) => x.pessoa !== pid);
+    const feitas = S.limp.filter((l) => l.dia === dia).length;
+    if (!outros.length && feitas < AREAS_LIMPEZA.length) pergunta("Último a sair", "As limpezas de hoje estão feitas? Faltam " + (AREAS_LIMPEZA.length - feitas) + " de " + AREAS_LIMPEZA.length + " áreas.", "Marcar limpezas", "limpezas.html");
+  }
+  function pergunta(titulo, texto, acaoTxt, url) {
+    const ov = h("div", { class: "overlay", onclick: (e) => { if (e.target === ov) ov.remove(); } });
+    ov.append(h("div", { class: "panel" }, h("div", { class: "form" }, h("strong", { text: titulo }), h("p", { text: texto }),
+      h("div", { class: "row-actions" }, h("button", { type: "button", class: "btn", onclick: () => ov.remove() }, "Mais tarde"),
+        h("a", { class: "btn primary", href: url }, acaoTxt)))));
+    document.body.append(ov);
   }
   function personCard(p) {
     const inn = dentro(p.id), tipo = acao(p.id).tipo;
@@ -300,6 +322,8 @@ table.data td.n small { display: block; font-size: 10px; font-family: var(--font
     // the four regulars are created once with fixed ids, so two phones doing it at the same time write the same documents
     if (!semeado) { semeado = true; FIXOS.forEach(([id, nome], i) => { if (!S.equipa.some((p) => p.id === id)) db.collection("equipa").doc(id).set({ nome, extra: false, ativo: true, ordem: i + 1 }).catch(() => {}); }); }
   });
+  db.collection("temperaturas").onSnapshot((s) => { S.temps = s.docs.map((d) => d.data()); });
+  db.collection("limpezas").onSnapshot((s) => { S.limp = s.docs.map((d) => d.data()); });
   db.collection("picagens").onSnapshot((s) => { S.pics = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.em && p.pessoa); S.loaded.pic = true; fecharTurnosAbertos(db, S.pics); soon(); });
   // at 01:00 the open shifts close by themselves while the page is open
   setInterval(() => { if (S.loaded.pic) { fecharTurnosAbertos(db, S.pics); soon(); } }, 60000);
