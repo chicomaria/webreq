@@ -67,7 +67,9 @@
   // ---------- costs ----------
   const precoGarrafa = (a) => { if (!a || a.preco == null || a.preco === "" || isNaN(Number(a.preco))) return null; const b = baseDe(unidadePreco(a)); return !b || b[0] === "un" ? Number(a.preco) : null; };
   const custoVinho = (w) => { const v = precoGarrafa(w && w.artigo ? S.prod.get(w.artigo) : null); return v != null ? v : w.custo ?? null; };
-  function alvo(l) {
+  function alvo(l, pu) {
+    // pct: cost as a share of what each unit sold for (variable dishes with no fixed recipe)
+    if (l.tipo === "pct") return { nome: Math.round((l.pct || 0) * 100) + "% do preço de venda", tipo: "Food cost assumido", custo: l.pct != null && pu != null ? l.pct * pu : null };
     if (l.tipo === "ficha") { const f = S.fichas.find((x) => x.id === l.id); if (!f) return null; const k = F.custo(f), vazia = !(f.ingredientes || []).length; return { nome: f.nome, tipo: f.tipo === "cocktail" ? "Cocktail" : "Ficha", custo: vazia ? null : k.total || !k.falta ? k.dose : null, falta: vazia ? 1 : k.falta }; }
     if (l.tipo === "vinho" || l.tipo === "copo") { const w = S.vinhos.find((x) => x.id === l.id); if (!w) return null; const c = custoVinho(w); return { nome: w.nome + (l.tipo === "copo" ? " (copo)" : ""), tipo: l.tipo === "copo" ? "Copo de vinho" : "Vinho", custo: c == null ? null : l.tipo === "copo" ? c / (S.cfgV.coposGarrafa || 5) : c }; }
     if (l.tipo === "fixo") return { nome: l.nome || "Custo estimado", tipo: "Custo estimado", custo: l.custo ?? null };
@@ -75,13 +77,13 @@
     return null;
   }
   // cost of one unit sold: null when nothing is linked, or a linked item has no cost yet
-  function custoPos(cod) {
+  function custoPos(cod, pu) {
     const p = S.pos.get(cod);
     if (!p) return { estado: "sem" };
     if (p.semCusto) return { estado: "zero", custo: 0 };
     const ls = p.liga || []; if (!ls.length) return { estado: "sem" };
     let c = 0, incompleto = false;
-    for (const l of ls) { const a = alvo(l); if (!a || a.custo == null) { incompleto = true; continue; } c += a.custo * (l.q || 1); }
+    for (const l of ls) { const a = alvo(l, pu); if (!a || a.custo == null) { incompleto = true; continue; } c += a.custo * (l.q || 1); }
     return { estado: incompleto ? "incompleto" : "ok", custo: incompleto && !c ? null : c };
   }
 
@@ -172,6 +174,11 @@
       const ligados = h("div", { class: "ligados" }, liga.map((l, i) => {
         const a = alvo(l), qi = h("input", { inputmode: "decimal", value: String(l.q || 1).replace(".", ","), "aria-label": "Quantidade" });
         qi.addEventListener("change", () => { liga[i].q = num(qi.value) || 1; desenhar(); });
+        if (l.tipo === "pct") {
+          const ci = h("input", { inputmode: "decimal", value: l.pct != null ? String(Math.round(l.pct * 1000) / 10).replace(".", ",") : "", "aria-label": "Food cost em percentagem" });
+          ci.addEventListener("change", () => { const v = num(ci.value); liga[i].pct = v == null ? null : v / 100; desenhar(); });
+          return h("div", {}, h("span", { style: "flex:1" }, "Food cost assumido (% do preço sem IVA)"), ci, h("button", { type: "button", class: "btn mini danger", onclick: () => { liga.splice(i, 1); desenhar(); } }, "Tirar"));
+        }
         if (l.tipo === "fixo") {
           const ci = h("input", { inputmode: "decimal", value: l.custo != null ? String(l.custo).replace(".", ",") : "", "aria-label": "Custo estimado em euros" });
           ci.addEventListener("change", () => { liga[i].custo = num(ci.value); desenhar(); });
@@ -186,6 +193,7 @@
         liga.length ? ligados : h("p", { class: "note", text: semCusto ? "Marcado sem custo." : "Ainda sem ligação. Um menu pode ter várias fichas; a quantidade é por cada unidade vendida (ex.: ½ arroz = 0,5)." }),
         busca, lista,
         h("button", { type: "button", class: "btn", onclick: () => { liga.push({ tipo: "fixo", custo: null, q: 1 }); semCusto = false; desenhar(); } }, "+ Custo estimado (prato variável)"),
+        h("button", { type: "button", class: "btn", onclick: () => { liga.push({ tipo: "pct", pct: 0.4, q: 1 }); semCusto = false; desenhar(); } }, "+ Food cost em % do preço"),
         h("label", { class: "chk" }, sc, "Não tem custo de produto (serviço, taxa, extra)"),
         h("div", { class: "row-actions" }, h("button", { type: "button", class: "btn", onclick: () => ov.remove() }, "Cancelar"),
           h("button", { type: "button", class: "btn primary", onclick: async () => { try { await gravarLiga(x.cod, { liga, semCusto }); ov.remove(); toast("Ligação guardada"); } catch (e) { toast("Não foi possível guardar."); } } }, "Guardar"))));
@@ -206,7 +214,7 @@
     m.append(h("div", { class: "tools" }, meses.length ? sel : null, h("button", { class: "btn primary", onclick: () => fi.click() }, "Importar SAF-T do mês"), fi));
     const v = S.vendas.find((x) => x.mes === S.mes);
     if (!v) { m.append(h("div", { class: "card empty" }, h("strong", { text: "Ainda sem vendas" }), "Importe o SAF-T do Zonesoft (o ficheiro .zip ou .xml que a SpClick envia à contabilidade).")); return; }
-    const linhas = (v.produtos || []).map((x) => { const c = custoPos(x.cod); return { ...x, c, custoT: c.custo != null ? c.custo * x.qtd : null }; });
+    const linhas = (v.produtos || []).map((x) => { const c = custoPos(x.cod, x.qtd ? x.valor / x.qtd : null); return { ...x, c, custoT: c.custo != null ? c.custo * x.qtd : null }; });
     const comCusto = linhas.filter((l) => l.c.estado === "ok" || l.c.estado === "zero");
     const vendasCom = comCusto.reduce((s, l) => s + l.valor, 0), custoCom = comCusto.reduce((s, l) => s + l.custoT, 0);
     const semLig = linhas.filter((l) => l.c.estado === "sem" || l.c.estado === "incompleto");
