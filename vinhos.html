@@ -45,6 +45,13 @@ nav.tabs button { font-size: 13px; letter-spacing: 0; }
 .vinho .pr small { font-family: var(--font-mono); font-size: 11px; color: var(--muted); display: block; }
 .vinho .pr small.dif { color: var(--warn); }
 .fora { opacity: .78; }
+table.copo { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+table.copo th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 6px 4px; border-bottom: 1px solid var(--line); }
+table.copo td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.copo .n { text-align: right; font-family: var(--font-mono); white-space: nowrap; }
+table.copo input { width: 64px; text-align: right; padding: 5px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); font-family: var(--font-mono); font-size: 15px; }
+table.copo small { display: block; color: var(--muted); font-size: 11px; }
+table.copo .alto { color: var(--warn); font-weight: 700; }
 details.sec2 > summary { cursor: pointer; font-family: var(--font-display); font-weight: 700; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; margin: 16px 0 6px; color: var(--muted); }
 h3.niv { font-family: var(--font-display); font-weight: 600; font-size: 14px; color: var(--muted); letter-spacing: .05em; text-transform: uppercase; margin: 10px 2px 4px; }
 .carta { padding: 16px; }
@@ -66,6 +73,7 @@ h3.niv { font-family: var(--font-display); font-weight: 600; font-size: 14px; co
       <button role="tab" data-tab="rose">Rosé</button>
       <button role="tab" data-tab="tinto">Tintos</button>
       <button role="tab" data-tab="sobremesa">Sobrem.</button>
+      <button role="tab" data-tab="copo">Copo</button>
       <button role="tab" data-tab="carta">Carta</button>
     </nav>
   </header>
@@ -111,7 +119,7 @@ h3.niv { font-family: var(--font-display); font-weight: 600; font-size: 14px; co
       h("button", { class: "btn primary", onclick: () => abrirRevisaoLigacoes({ db: S.db, col: "vinhos",
         itens: comSug.map((w) => ({ id: w.id, nome: w.nome, un: "un", proprio: w.custo ?? null, sug: sugestaoVinho(w) })).sort((a, b) => b.sug.s - a.sug.s || a.nome.localeCompare(b.nome, "pt")),
         nota: "Um vinho ligado passa a usar o preço do artigo das Encomendas como custo da garrafa. Os marcados têm o mesmo nome ou o mesmo preço; confirme antes de ligar." }) }, "Rever e ligar")));
-    m.append(S.tab === "carta" ? viewCarta() : viewTipo(S.tab));
+    m.append(S.tab === "carta" ? viewCarta() : S.tab === "copo" ? viewCopo() : viewTipo(S.tab));
   }
 
   // overhead (adds) and markup (multiplies) over the cost price; saved for everyone
@@ -174,6 +182,36 @@ h3.niv { font-family: var(--font-display); font-weight: 600; font-size: 14px; co
     return frag;
   }
 
+  // wines served by the glass (aCopo): cost of one glass, price, and food cost over the price without VAT (23 %)
+  function viewCopo() {
+    const frag = document.createDocumentFragment(), cg = S.cfg.coposGarrafa || 5;
+    const ws = S.vinhos.filter((w) => w.aCopo).sort((a, b) => Object.keys(TIPOS).indexOf(a.tipo) - Object.keys(TIPOS).indexOf(b.tipo) || ord(a, b));
+    frag.append(h("div", { class: "cont" }, h("span", {}, "A copo: ", h("b", { text: String(ws.length) })), h("button", { class: "btn primary", onclick: escolherCopo }, "+ Vinho a copo")));
+    if (!ws.length) { frag.append(h("div", { class: "card empty", style: "margin-top:8px", text: "Nenhum vinho a copo. Toque em «+ Vinho a copo»." })); return frag; }
+    const tb = h("tbody");
+    for (const w of ws) {
+      const c = custoDe(w), cc = c == null ? null : c / cg, pv = copo(w), fc = cc != null && pv ? cc / (pv / 1.23) : null;
+      const inp = h("input", { inputmode: "decimal", value: w.pvpCopo != null ? String(w.pvpCopo).replace(".", ",") : "", placeholder: calcCopo(w) == null ? "" : String(calcCopo(w)).replace(".", ","), "aria-label": "PVP copo de " + w.nome });
+      inp.addEventListener("change", async () => { const v = inp.value.trim() === "" ? null : num(inp.value); if (v != null && v < 0) return toast("Escreva só o número."); try { await S.db.collection("vinhos").doc(w.id).update({ pvpCopo: v }); toast("Guardado"); } catch (e) { toast("Não foi possível guardar."); } });
+      tb.append(h("tr", {}, h("td", { style: "cursor:pointer", onclick: () => editar(w) }, w.nome, h("small", { text: [TIPOS[w.tipo], fornDe(w)].filter(Boolean).join(" · ") })),
+        h("td", { class: "n", text: c == null ? "—" : preco(c, 2) + " €" }), h("td", { class: "n", text: cc == null ? "—" : preco(cc, 2) + " €" }),
+        h("td", { class: "n" }, inp), h("td", { class: "n" + (fc > 0.35 ? " alto" : ""), text: fc == null ? "—" : Math.round(fc * 100) + "%" }),
+        h("td", {}, h("button", { class: "btn", "aria-label": "Tirar " + w.nome + " do copo", onclick: async () => { try { await S.db.collection("vinhos").doc(w.id).update({ aCopo: false }); } catch (e) { toast("Não foi possível guardar."); } } }, "×"))));
+    }
+    frag.append(h("div", { class: "scroll" }, h("table", { class: "copo" }, h("thead", {}, h("tr", {}, h("th", { text: "Vinho" }), h("th", { class: "n", text: "Garrafa" }), h("th", { class: "n", text: "Copo" }), h("th", { class: "n", text: "PVP copo" }), h("th", { class: "n", text: "Food cost" }), h("th", {}))), tb)));
+    frag.append(h("p", { class: "note", text: "Custo do copo = garrafa ÷ " + cg + " copos (" + preco(0.75 / cg, 2) + " L por copo). Food cost sobre o preço sem IVA a 23 %. PVP vazio = usa o calculado (cinzento)." }));
+    return frag;
+  }
+  function escolherCopo() {
+    const ov = h("div", { class: "overlay", onclick: (e) => { if (e.target === ov) ov.remove(); } });
+    const busca = h("input", { type: "search", placeholder: "Procurar vinho" }), lista = h("div", { class: "list", style: "max-height:50vh;overflow:auto;margin-top:8px" });
+    const pintar = () => { const q = normP(busca.value); lista.replaceChildren(...S.vinhos.filter((w) => !w.aCopo && (!q || normP(w.nome).includes(q))).sort(ord).slice(0, 40).map((w) =>
+      h("button", { type: "button", class: "btn", style: "justify-content:space-between;width:100%", onclick: async () => { ov.remove(); try { await S.db.collection("vinhos").doc(w.id).update({ aCopo: true }); toast(w.nome + " passa a copo"); } catch (e) { toast("Não foi possível guardar."); } } }, w.nome, h("small", { text: TIPOS[w.tipo] || "" })))); };
+    busca.addEventListener("input", pintar); pintar();
+    ov.append(h("div", { class: "panel" }, h("div", { class: "form" }, h("strong", { text: "Vinho a copo" }), busca, lista, h("div", { class: "row-actions" }, h("button", { type: "button", class: "btn", onclick: () => ov.remove() }, "Fechar")))));
+    document.body.append(ov); busca.focus();
+  }
+
   function viewCarta() {
     const frag = document.createDocumentFragment();
     const difs = S.vinhos.filter((w) => w.naCarta && w.pvp != null && calc(w) != null && Math.abs(w.pvp - calc(w)) >= 1);
@@ -197,7 +235,7 @@ h3.niv { font-family: var(--font-display); font-weight: 600; font-size: 14px; co
   }
 
   function editar(w) {
-    const t = w ? w.tipo : (S.tab === "carta" ? "espumante" : S.tab);
+    const t = w ? w.tipo : (S.tab === "carta" || S.tab === "copo" ? "espumante" : S.tab);
     const a = art(w), cat = catVinhos();
     const d = w ? { ...w, precoArtigo: a ? a.preco ?? null : null } : { tipo: t, nivel: COM_NIVEL.has(t) ? "medio" : "", naCarta: false, criarArtigo: !!cat };
     const extra = w ? h("p", { class: "note", text: "Calculado agora: garrafa " + (calc(w) == null ? "—" : preco(calc(w)) + " €") + " · copo " + (calcCopo(w) == null ? "—" : preco(calcCopo(w)) + " €") + ". Deixe o PVP vazio para usar o calculado." }) : null;
@@ -222,6 +260,8 @@ h3.niv { font-family: var(--font-display); font-weight: 600; font-size: 14px; co
         a ? { k: "precoArtigo", label: "Custo da garrafa sem IVA (€)", tipo: "number", dica: "Muda também nas Encomendas." } : { k: "custo", label: "Custo da garrafa sem IVA (€)", tipo: "number" },
         { k: "pvp", label: "PVP garrafa na carta (€)", tipo: "number", dica: "Vazio = usa o calculado" },
         { k: "pvpCopo", label: "PVP copo (€)", tipo: "number", dica: "Vazio = usa o calculado" },
+        { k: "aCopo", label: "Servido a copo", tipo: "check" },
+        { k: "pvpGarrafeira", label: "PVP garrafeira, para levar (€)", tipo: "number", dica: "Garrafa fechada vendida como mercearia (IVA 13 %)" },
         { k: "regiao", label: "Região" }, { k: "castas", label: "Castas" },
         { k: "notas", label: "Notas de prova / para vender", tipo: "textarea", rows: 3 },
         { k: "formato", label: "Formato", dica: "Ex.: Magnum 1,5 L, 0,5 L" },

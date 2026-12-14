@@ -70,6 +70,7 @@
   function alvo(l) {
     if (l.tipo === "ficha") { const f = S.fichas.find((x) => x.id === l.id); if (!f) return null; const k = F.custo(f), vazia = !(f.ingredientes || []).length; return { nome: f.nome, tipo: f.tipo === "cocktail" ? "Cocktail" : "Ficha", custo: vazia ? null : k.total || !k.falta ? k.dose : null, falta: vazia ? 1 : k.falta }; }
     if (l.tipo === "vinho" || l.tipo === "copo") { const w = S.vinhos.find((x) => x.id === l.id); if (!w) return null; const c = custoVinho(w); return { nome: w.nome + (l.tipo === "copo" ? " (copo)" : ""), tipo: l.tipo === "copo" ? "Copo de vinho" : "Vinho", custo: c == null ? null : l.tipo === "copo" ? c / (S.cfgV.coposGarrafa || 5) : c }; }
+    if (l.tipo === "fixo") return { nome: l.nome || "Custo estimado", tipo: "Custo estimado", custo: l.custo ?? null };
     if (l.tipo === "artigo") { const p = S.prod.get(l.id); if (!p) return null; const v = precoArtigoPor(p, "un"); return { nome: p.nome, tipo: "Artigo", custo: v != null ? v : p.preco != null && p.preco !== "" ? Number(p.preco) : null }; }
     return null;
   }
@@ -171,6 +172,11 @@
       const ligados = h("div", { class: "ligados" }, liga.map((l, i) => {
         const a = alvo(l), qi = h("input", { inputmode: "decimal", value: String(l.q || 1).replace(".", ","), "aria-label": "Quantidade" });
         qi.addEventListener("change", () => { liga[i].q = num(qi.value) || 1; desenhar(); });
+        if (l.tipo === "fixo") {
+          const ci = h("input", { inputmode: "decimal", value: l.custo != null ? String(l.custo).replace(".", ",") : "", "aria-label": "Custo estimado em euros" });
+          ci.addEventListener("change", () => { liga[i].custo = num(ci.value); desenhar(); });
+          return h("div", {}, h("span", { style: "flex:1" }, "Custo estimado por unidade (€)"), ci, h("button", { type: "button", class: "btn mini danger", onclick: () => { liga.splice(i, 1); desenhar(); } }, "Tirar"));
+        }
         return h("div", {}, qi, h("span", { style: "flex:1" }, a ? a.nome : "(apagado)", h("small", { text: " · " + (a ? a.tipo + " · " + (a.custo == null ? "sem custo" : eur(a.custo)) : "") })),
           h("button", { type: "button", class: "btn mini danger", onclick: () => { liga.splice(i, 1); desenhar(); } }, "Tirar"));
       }));
@@ -179,6 +185,7 @@
         h("strong", { text: x.nome }), h("small", { class: "note", text: "Código " + x.cod + " no Zonesoft · IVA " + (x.iva ?? "?") + "% · vendidos " + fmtNum(x.qtd) }),
         liga.length ? ligados : h("p", { class: "note", text: semCusto ? "Marcado sem custo." : "Ainda sem ligação. Um menu pode ter várias fichas; a quantidade é por cada unidade vendida (ex.: ½ arroz = 0,5)." }),
         busca, lista,
+        h("button", { type: "button", class: "btn", onclick: () => { liga.push({ tipo: "fixo", custo: null, q: 1 }); semCusto = false; desenhar(); } }, "+ Custo estimado (prato variável)"),
         h("label", { class: "chk" }, sc, "Não tem custo de produto (serviço, taxa, extra)"),
         h("div", { class: "row-actions" }, h("button", { type: "button", class: "btn", onclick: () => ov.remove() }, "Cancelar"),
           h("button", { type: "button", class: "btn primary", onclick: async () => { try { await gravarLiga(x.cod, { liga, semCusto }); ov.remove(); toast("Ligação guardada"); } catch (e) { toast("Não foi possível guardar."); } } }, "Guardar"))));
