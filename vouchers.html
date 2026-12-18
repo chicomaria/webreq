@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#eef1ee">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chico Maria">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="base.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="db.js"></script>
+<script src="ui.js"></script>
+<script src="dados.js"></script>
+<script src="painel.js"></script>
+<script src="precos.js"></script>
+<title>Vouchers · Chico Maria</title>
+<style>
+.kp { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; }
+.kp div { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.kp b { display: block; font-family: var(--font-display); font-size: 24px; }
+.kp span { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.vt { width: 100%; border-collapse: collapse; font-size: 15px; }
+.vt th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.vt td { padding: 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.vt .n { font-family: var(--font-mono); white-space: nowrap; }
+.vt .c { text-align: center; width: 64px; }
+.vt small { display: block; color: var(--muted); font-size: 11px; }
+.ck { width: 44px; height: 44px; border-radius: 10px; border: 2px solid var(--line); background: var(--paper); font-size: 20px; font-weight: 700; color: var(--paper); }
+.ck.on { background: var(--accent); border-color: var(--accent); cursor: default; }
+.ck.usado.on { background: var(--ink); border-color: var(--ink); }
+.ck.armado { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); font-size: 11px; }
+tr.usado td { opacity: .6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><h1><a href="./" class="home" aria-label="Início">‹</a> Vouchers de Natal</h1><span class="sub" id="sub">A ligar…</span></div>
+  </header>
+  <main id="main"></main>
+</div>
+<script>
+(async () => {
+  // The 40 printed Christmas vouchers (2026, valid until 31 Dec 2027). Numbering of the print run: odd Nº = 30 €, even = 50 €;
+  // each printed row is a pair (0001/0002, 0003/0004…) and the phrase changes every row: VALE, BILHETE, VOUCHER.
+  // A mark is its own document, written insert-only (`vouchers/{Nº}-vendido`, `vouchers/{Nº}-usado`): once ticked it cannot be unticked.
+  const SERIES = ["Vale", "Bilhete", "Voucher"];
+  const VOUCHERS = Array.from({ length: 40 }, (_, i) => { const n = i + 1, k = Math.floor(i / 2); return { n: String(n).padStart(4, "0"), valor: n % 2 ? 30 : 50, serie: SERIES[k % 3] }; });
+  const S = { db: null, marcas: new Map(), filtro: "todos", arm: null };
+  try { S.filtro = localStorage.getItem("vouchers-filtro") || "todos"; } catch (e) {}
+  const quando = (iso) => new Date(iso).toLocaleDateString("pt-PT", { day: "numeric", month: "short" });
+  const estado = (v) => ({ vendido: S.marcas.get(v.n + "-vendido") || null, usado: S.marcas.get(v.n + "-usado") || null });
+
+  async function marcar(v, tipo) {
+    const agora = new Date().toISOString();
+    try {
+      // a voucher handed in without having been ticked as sold was obviously sold: tick both
+      if (tipo === "usado" && !estado(v).vendido) await S.db.collection("vouchers").doc(v.n + "-vendido").criar({ n: v.n, tipo: "vendido", em: agora, valor: v.valor });
+      await S.db.collection("vouchers").doc(v.n + "-" + tipo).criar({ n: v.n, tipo, em: agora, valor: v.valor });
+      toast("Nº " + v.n + (tipo === "vendido" ? " vendido" : " usado"));
+    } catch (e) { toast("Não foi possível guardar. Tente de novo."); }
+  }
+  function botao(v, tipo) {
+    const m = estado(v)[tipo], key = v.n + tipo;
+    if (m) return h("button", { type: "button", class: "ck on " + tipo, "aria-label": (tipo === "vendido" ? "Vendido " : "Usado ") + quando(m.em), disabled: true }, "✓");
+    const armado = S.arm && S.arm.key === key && Date.now() - S.arm.t < 4000;
+    return h("button", { type: "button", class: "ck " + tipo + (armado ? " armado" : ""), "aria-label": "Marcar Nº " + v.n + (tipo === "vendido" ? " como vendido" : " como usado"), onclick: () => {
+      if (!armado) { S.arm = { key, t: Date.now() }; render(); setTimeout(() => { if (S.arm && S.arm.key === key) { S.arm = null; render(); } }, 4100); return; }
+      S.arm = null; marcar(v, tipo);
+    } }, armado ? "De novo" : "");
+  }
+
+  function render() {
+    const m = $("main"); m.replaceChildren();
+    if (!S.db) { m.append(h("div", { class: "empty" }, h("strong", { text: S.db === false ? "Sem ligação à base de dados" : "A carregar…" }))); return; }
+    const vs = VOUCHERS.map((v) => ({ ...v, ...estado(v) }));
+    const vend = vs.filter((v) => v.vendido), usad = vs.filter((v) => v.usado), soma = (a) => a.reduce((s, v) => s + v.valor, 0);
+    const porUsar = vend.filter((v) => !v.usado);
+    m.append(h("div", { class: "kp" },
+      h("div", {}, h("b", { text: vend.length + " / 40" }), h("span", { text: "Vendidos · " + eur(soma(vend), 0) })),
+      h("div", {}, h("b", { text: String(usad.length) }), h("span", { text: "Usados · " + eur(soma(usad), 0) })),
+      h("div", {}, h("b", { text: eur(soma(porUsar), 0) }), h("span", { text: porUsar.length + (porUsar.length === 1 ? " vendido por usar" : " vendidos por usar") })),
+      h("div", {}, h("b", { text: String(40 - vend.length) }), h("span", { text: "Por vender" }))));
+    const chip = (k, l) => h("button", { "aria-pressed": String(S.filtro === k), onclick: () => { S.filtro = k; try { localStorage.setItem("vouchers-filtro", k); } catch (e) {} render(); } }, l);
+    m.append(h("div", { class: "chips" }, chip("todos", "Todos"), chip("porvender", "Por vender"), chip("porusar", "Vendidos por usar"), chip("usados", "Usados")));
+    const lista = vs.filter((v) => S.filtro === "todos" || (S.filtro === "porvender" && !v.vendido) || (S.filtro === "porusar" && v.vendido && !v.usado) || (S.filtro === "usados" && v.usado));
+    const tb = h("tbody");
+    for (const v of lista) tb.append(h("tr", { class: v.usado ? "usado" : "" },
+      h("td", { class: "n" }, "Nº " + v.n, h("small", { text: v.serie })),
+      h("td", { class: "n", text: v.valor + " €" }),
+      h("td", { class: "c" }, botao(v, "vendido"), v.vendido ? h("small", { text: quando(v.vendido.em) }) : null),
+      h("td", { class: "c" }, botao(v, "usado"), v.usado ? h("small", { text: quando(v.usado.em) }) : null)));
+    m.append(h("div", { class: "scroll" }, h("table", { class: "vt" }, h("thead", {}, h("tr", {}, h("th", { text: "Nº · série" }), h("th", { text: "Valor" }), h("th", { class: "c", text: "Vendido" }), h("th", { class: "c", text: "Usado" }))), tb)));
+    if (!lista.length) m.append(h("div", { class: "empty" }, h("strong", { text: "Nenhum" })));
+    m.append(h("p", { class: "note", text: "Toque duas vezes para marcar. Uma marca não se tira. Nº ímpar = 30 €, par = 50 €; válidos até 31 de dezembro de 2027." }));
+  }
+
+  render();
+  const db = await abrirPainel();
+  if (!db) { S.db = false; render(); return; }
+  S.db = db; $("sub").textContent = "Vendidos e usados";
+  const re = agendar(render);
+  db.collection("vouchers").onSnapshot((s) => { S.marcas = new Map(s.docs.map((d) => [d.id, d.data()])); re(); });
+})();
+</script>
+</body>
+</html>
