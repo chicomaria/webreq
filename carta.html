@@ -17,6 +17,7 @@
 <script src="carta-en.js"></script>
 <script src="carta-fr.js"></script>
 <script src="painel.js"></script>
+<script src="precos.js"></script>
 <title>Carta · Chico Maria</title>
 <style>
 /* The menu itself: black on white like the printed carta, whatever the phone's theme. */
@@ -159,7 +160,7 @@ hr.duplo { border: 0; height: 9px; border-top: 3px solid #4a4a4a; border-bottom:
   const emVinho = (s) => T ? T.vinho.reduce((t, [re, r]) => t.replace(re, r), s) : s;
   // words marked in bold as allergens when a description has no **bold** of its own
   const ALERG = T ? T.alerg : /(?<!\p{L})(pão|manteiga|tremoço|amêndoas?|nozes|queijo fresco|queijos?|berbigão|maionese|gema|ovos?|nata|leite)(?!\p{L})/giu;
-  const S = { db: null, pratos: null, vinhos: null, bebidas: null, cfg: null, editar: false };
+  const S = { db: null, pratos: null, vinhos: null, bebidas: null, cfg: null, editar: false, prod: null, cfgVinhos: null };
 
   const ordem = (a, b) => (a.ordem ?? 1e9) - (b.ordem ?? 1e9) || String(a.nome || "").localeCompare(String(b.nome || ""), "pt");
   const fmt = (v) => typeof v === "number" ? v.toLocaleString(T ? T.locale : "pt-PT", { maximumFractionDigits: 2 }) : T && T.locale.startsWith("en") ? String(v).trim().replace(/(\d),(\d)/, "$1.$2") : String(v).trim().replace(/(\d)\.(\d)/, "$1,$2");
@@ -224,9 +225,19 @@ hr.duplo { border: 0; height: 9px; border-top: 3px solid #4a4a4a; border-bottom:
     return col;
   }
 
+  // same price rule as the Mapa de vinhos (vinhos.html): the carta price, or the calculated one when it is empty
+  const CFG_VINHOS = { overhead: 7, markup: 1.4, copoMarkup: 1.8, coposGarrafa: 5 };
+  const custoVinho = (w) => {
+    const a = w.artigo && S.prod ? S.prod.get(w.artigo) : null;
+    if (a && a.preco != null && a.preco !== "" && !isNaN(Number(a.preco))) { const b = baseDe(unidadePreco(a)); if (!b || b[0] === "un") return Number(a.preco); }
+    return w.custo == null || w.custo === "" || isNaN(Number(w.custo)) ? null : Number(w.custo);
+  };
+  const pvpVinho = (w) => { if (w.pvp != null) return w.pvp; const c = custoVinho(w), k = S.cfgVinhos; return c == null ? null : Math.round(c * k.markup + k.overhead); };
+  const copoVinho = (w) => { if (w.pvpCopo != null) return w.pvpCopo; const c = custoVinho(w), k = S.cfgVinhos; return c == null ? null : Math.round((c * k.copoMarkup + k.overhead) / k.coposGarrafa * 10) / 10; };
+
   function vinho(v) {
     const sub = emVinho([v.regiao, v.castas].filter(Boolean).join(" | ") + (v.formato ? ", " + v.formato : ""));
-    const preco = v.pvp ?? v.pvpCopo;
+    const preco = v.tipo === "sobremesa" && v.pvpCopo != null ? copoVinho(v) : pvpVinho(v);
     return h("div", { class: "vinho ed", onclick: () => { if (S.editar) location.href = "vinhos.html"; } },
       h("div", { class: "lin" }, h("span", { class: "nome" }, v.nome), preco != null ? h("span", { class: "preco" }, fmt(preco)) : null),
       sub ? h("div", { class: "sub" }, sub) : null);
@@ -267,7 +278,7 @@ hr.duplo { border: 0; height: 9px; border-top: 3px solid #4a4a4a; border-bottom:
     document.body.classList.toggle("editar", S.editar);
     $("b-editar").setAttribute("aria-pressed", String(S.editar));
     $("b-textos").hidden = !S.editar; $("aviso-edit").hidden = !S.editar;
-    if (!S.db || !S.pratos || !S.vinhos || !S.bebidas || !S.cfg) {
+    if (!S.db || !S.pratos || !S.vinhos || !S.bebidas || !S.cfg || !S.cfgVinhos || !S.prod) {
       m.append(h("div", { class: "folha" }, h("p", { class: "vazio" }, S.db === false ? (T ? T.ui.semLigacao : "Sem ligação à base de dados.") : (T ? T.ui.carregar : "A carregar a carta…"))));
       return;
     }
@@ -370,6 +381,8 @@ hr.duplo { border: 0; height: 9px; border-top: 3px solid #4a4a4a; border-bottom:
   const lista = (col, key) => db.collection(col).onSnapshot((snap) => { S[key] = snap.docs.map((d) => ({ id: d.id, ...d.data() })); pedir(); });
   lista("pratos", "pratos"); lista("vinhos", "vinhos"); lista("bebidas", "bebidas");
   db.doc("config/carta").onSnapshot((s) => { S.cfg = s.exists ? s.data() : {}; pedir(); });
+  db.doc("config/vinhos").onSnapshot((s) => { S.cfgVinhos = { ...CFG_VINHOS, ...(s.exists ? s.data() : {}) }; pedir(); });
+  db.collection("produtos").onSnapshot((snap) => { S.prod = new Map(snap.docs.map((d) => [d.id, { id: d.id, ...d.data() }])); pedir(); });
 })();
 </script>
 </body>
