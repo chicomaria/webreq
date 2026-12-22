@@ -810,6 +810,9 @@ button.cat .on-n { color: var(--accent); }
     migrando = true;
     try {
       for (const m of falta) {
+        // renomear {old: new}: a category renamed in the list (its articles are moved by atualizar)
+        const ren = m.renomear || {};
+        if (Object.keys(ren).some((c) => S.cats.includes(c))) { S.cats = [...new Set(S.cats.map((c) => ren[c] || c))]; await S.db.doc("config/categorias").set({ lista: S.cats }); }
         const add = m.categorias || [];
         if (add.some((c) => !S.cats.includes(c))) { S.cats = [...S.cats, ...add.filter((c) => !S.cats.includes(c))]; await S.db.doc("config/categorias").set({ lista: S.cats }); }
         for (const [id, d] of Object.entries(m.novos || {})) if (!S.produtos.has(id)) await S.db.collection("produtos").doc(id).set(d);

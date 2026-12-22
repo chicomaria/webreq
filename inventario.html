@@ -60,7 +60,7 @@
   // where each article is counted: its own `zona`, or the default for its category
   const ZONAS = ["Câmaras", "Cozinha", "Armazém", "Bar", "Garrafeira"];
   const ZONA_CAT = { "Carne": "Câmaras", "Peixe e marisco": "Câmaras", "Laticínios e ovos": "Câmaras", "Legumes": "Câmaras", "Micro verdes": "Câmaras", "Fruta": "Câmaras", "Ervas aromáticas": "Câmaras", "Cogumelos": "Câmaras", "Gelados": "Câmaras", "Algas e plantas do mar": "Câmaras",
-    "Sal e especiarias": "Cozinha", "Azeite e óleos": "Cozinha", "Mercearia": "Armazém", "Padaria e massas": "Armazém", "Pastelaria e farinhas": "Armazém", "Limpeza e descartáveis": "Armazém", "Frutos secos": "Armazém", "Batata": "Armazém", "Bebidas": "Armazém",
+    "Sal e especiarias": "Cozinha", "Azeite e óleos": "Cozinha", "Mercearia": "Armazém", "Padaria e massas": "Armazém", "Pastelaria e farinhas": "Armazém", "Limpeza e descartáveis": "Armazém", "Limpeza e consumíveis": "Armazém", "Frutos secos": "Armazém", "Batata": "Armazém", "Bebidas": "Armazém",
     "Bar": "Bar", "Licorosos": "Bar", "Vinhos": "Garrafeira" };
   const zonaDe = (p) => (p && ZONAS.includes(p.zona) ? p.zona : ZONA_CAT[p && p.categoria] || "Armazém");
   const pctTxt = (x) => Math.round(x * 100) + "%";
