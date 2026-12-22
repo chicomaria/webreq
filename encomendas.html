@@ -218,12 +218,17 @@ button.cat .on-n { color: var(--accent); }
     return null;
   }
   const sortProd = (a, b) => (S.cats.indexOf(a.categoria) - S.cats.indexOf(b.categoria)) || ((a.ordem || 0) - (b.ordem || 0)) || (a.nome || "").localeCompare(b.nome || "", "pt");
-  // "Todos": inside each category the most ordered articles come first (times in a closed order, kept in vezes and counted in the loaded history)
+  // "Todos" and "Frequentes": inside each category the articles of the latest order come first (newest order on top),
+  // then the most ordered ones (times in a closed order, kept in vezes and counted in the loaded history)
   function maisPedidos() {
-    const n = new Map();
-    for (const e of S.encomendas) for (const pid of new Set((e.itens || []).map((l) => l.pid))) n.set(pid, (n.get(pid) || 0) + 1);
+    const n = new Map(), ult = new Map();
+    for (const e of S.encomendas) for (const pid of new Set((e.itens || []).map((l) => l.pid))) {
+      n.set(pid, (n.get(pid) || 0) + 1);
+      if (e.criada && String(e.criada) > (ult.get(pid) || "")) ult.set(pid, String(e.criada));
+    }
     const vezes = (p) => Math.max(p.vezes || 0, n.get(p.id) || 0);
-    return (a, b) => (S.cats.indexOf(a.categoria) - S.cats.indexOf(b.categoria)) || (vezes(b) - vezes(a)) || sortProd(a, b);
+    const quando = (p) => { const a = String(p.ultima || ""), b = ult.get(p.id) || ""; return a > b ? a : b; };
+    return (a, b) => (S.cats.indexOf(a.categoria) - S.cats.indexOf(b.categoria)) || quando(b).localeCompare(quando(a)) || (vezes(b) - vezes(a)) || sortProd(a, b);
   }
   // "Frequentes": what went in the last 4 closed orders, articles pinned with "Sempre nos frequentes" (fixo),
   // and categories set to always show (the data updates' "frequentes", e.g. Vinhos). With no order yet, the old flag.
