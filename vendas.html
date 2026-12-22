@@ -87,6 +87,21 @@
     return { estado: incompleto ? "incompleto" : "ok", custo: incompleto && !c ? null : c };
   }
 
+  // ---------- comida or bebida: food cost and bev cost are counted apart ----------
+  // from what the product is linked to (wines, cocktails, articles of the bar sections are drinks), or set by hand (pos.grupo)
+  const CATS_BEBIDA = new Set(["bar", "bebidas", "vinhos", "licorosos"]);
+  const PAL_BEBIDA = /\b(copo|vinho|cerveja|agua|sumo|sumol|compal|gin|whisky|vodka|rum|cafe|galao|cha|kombucha|cocktail|mocktail|sangria|espumante|tonica|cola|limonada|licor|aguardente|porto)\b/;
+  function grupoPos(cod, nome) {
+    const p = S.pos.get(cod) || {};
+    if (p.grupo === "comida" || p.grupo === "bebida") return p.grupo;
+    for (const l of p.liga || []) {
+      if (l.tipo === "vinho" || l.tipo === "copo") return "bebida";
+      if (l.tipo === "ficha") { const f = S.fichas.find((x) => x.id === l.id); if (f) return f.tipo === "cocktail" ? "bebida" : "comida"; }
+      if (l.tipo === "artigo") { const a = S.prod.get(l.id); if (a) return CATS_BEBIDA.has(normP(a.categoria)) ? "bebida" : "comida"; }
+    }
+    return PAL_BEBIDA.test(norm(nome || p.nome || "")) ? "bebida" : "comida";
+  }
+
   // ---------- suggestions: closest sheet, wine or article by the words of the name ----------
   const palavras = (s) => norm(s).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !["vinho", "copo", "dose", "com", "dos", "das", "the", "chico", "maria", "menu"].includes(w));
   function candidatos() {
@@ -158,7 +173,7 @@
   }
   function ligar(x) {
     const p = S.pos.get(x.cod) || { nome: x.nome, liga: [] };
-    let liga = [...(p.liga || [])], semCusto = !!p.semCusto, q = "";
+    let liga = [...(p.liga || [])], semCusto = !!p.semCusto, q = "", grupo = p.grupo || "";
     const ov = h("div", { class: "overlay", onclick: (e) => { if (e.target === ov) ov.remove(); } });
     const painel = h("div", { class: "panel" }); ov.append(painel); document.body.append(ov);
     function desenhar() {
@@ -195,8 +210,10 @@
         h("button", { type: "button", class: "btn", onclick: () => { liga.push({ tipo: "fixo", custo: null, q: 1 }); semCusto = false; desenhar(); } }, "+ Custo estimado (prato variável)"),
         h("button", { type: "button", class: "btn", onclick: () => { liga.push({ tipo: "pct", pct: 0.4, q: 1 }); semCusto = false; desenhar(); } }, "+ Food cost em % do preço"),
         h("label", { class: "chk" }, sc, "Não tem custo de produto (serviço, taxa, extra)"),
+        (() => { const auto = grupoPos(x.cod, x.nome), g = h("select", { "aria-label": "Comida ou bebida" }, [["", "Automático"], ["comida", "Comida (food cost)"], ["bebida", "Bebida (bev cost)"]].map(([v, t]) => h("option", { value: v, selected: v === grupo }, t)));
+          g.addEventListener("change", () => { grupo = g.value; }); return h("label", { class: "chk" }, "Conta em ", g, p.grupo ? null : h("small", { text: " agora: " + auto })); })(),
         h("div", { class: "row-actions" }, h("button", { type: "button", class: "btn", onclick: () => ov.remove() }, "Cancelar"),
-          h("button", { type: "button", class: "btn primary", onclick: async () => { try { await gravarLiga(x.cod, { liga, semCusto }); ov.remove(); toast("Ligação guardada"); } catch (e) { toast("Não foi possível guardar."); } } }, "Guardar"))));
+          h("button", { type: "button", class: "btn primary", onclick: async () => { try { await gravarLiga(x.cod, { liga, semCusto, grupo: grupo || null }); ov.remove(); toast("Ligação guardada"); } catch (e) { toast("Não foi possível guardar."); } } }, "Guardar"))));
       pintarLista(); busca.focus();
     }
     desenhar();
@@ -214,29 +231,34 @@
     m.append(h("div", { class: "tools" }, meses.length ? sel : null, h("button", { class: "btn primary", onclick: () => fi.click() }, "Importar SAF-T do mês"), fi));
     const v = S.vendas.find((x) => x.mes === S.mes);
     if (!v) { m.append(h("div", { class: "card empty" }, h("strong", { text: "Ainda sem vendas" }), "Importe o SAF-T do Zonesoft (o ficheiro .zip ou .xml que a SpClick envia à contabilidade).")); return; }
-    const linhas = (v.produtos || []).map((x) => { const c = custoPos(x.cod, x.qtd ? x.valor / x.qtd : null); return { ...x, c, custoT: c.custo != null ? c.custo * x.qtd : null }; });
+    const linhas = (v.produtos || []).map((x) => { const c = custoPos(x.cod, x.qtd ? x.valor / x.qtd : null); return { ...x, c, g: grupoPos(x.cod, x.nome), custoT: c.custo != null ? c.custo * x.qtd : null }; });
     const comCusto = linhas.filter((l) => l.c.estado === "ok" || l.c.estado === "zero");
     const vendasCom = comCusto.reduce((s, l) => s + l.valor, 0), custoCom = comCusto.reduce((s, l) => s + l.custoT, 0);
+    const parte = (g) => { const c = comCusto.filter((l) => l.g === g), vt = linhas.filter((l) => l.g === g).reduce((s, l) => s + l.valor, 0), vc = c.reduce((s, l) => s + l.valor, 0), cc = c.reduce((s, l) => s + l.custoT, 0); return { vt, vc, cc, pct: vc ? cc / vc : null }; };
+    const fc = parte("comida"), bc = parte("bebida");
     const semLig = linhas.filter((l) => l.c.estado === "sem" || l.c.estado === "incompleto");
     m.append(h("div", { class: "kp" },
       h("div", {}, h("b", { text: eur(v.total, 0) }), h("span", { text: "Vendas sem IVA" })),
-      h("div", {}, h("b", { text: vendasCom ? pctTxt(custoCom / vendasCom) : "—" }), h("span", { text: "Food cost" })),
-      h("div", {}, h("b", { text: eur(custoCom, 0) }), h("span", { text: "Custo dos produtos" })),
+      h("div", {}, h("b", { text: fc.pct == null ? "—" : pctTxt(fc.pct) }), h("span", { text: "Food cost · comida " + eur(fc.vt, 0) })),
+      h("div", {}, h("b", { text: bc.pct == null ? "—" : pctTxt(bc.pct) }), h("span", { text: "Bev cost · bebida " + eur(bc.vt, 0) })),
+      h("div", {}, h("b", { text: vendasCom ? pctTxt(custoCom / vendasCom) : "—" }), h("span", { text: "Custo total · " + eur(custoCom, 0) })),
       h("div", {}, h("b", { text: pctTxt(v.total ? vendasCom / v.total : 0) }), h("span", { text: "Das vendas com custo" }))));
-    m.append(h("p", { class: "note", text: semLig.length + " de " + linhas.length + " produtos ainda sem custo (" + eur(semLig.reduce((s, l) => s + l.valor, 0), 0) + " em vendas). O food cost conta só os que têm. Toque num produto para o ligar." }));
+    m.append(h("p", { class: "note", text: semLig.length + " de " + linhas.length + " produtos ainda sem custo (" + eur(semLig.reduce((s, l) => s + l.valor, 0), 0) + " em vendas). O food cost e o bev cost contam só os que têm. Toque num produto para o ligar ou para mudar entre comida e bebida." }));
     const busca = h("input", { type: "search", class: "search", placeholder: "Procurar produto", value: S.q });
     busca.addEventListener("input", () => { S.q = busca.value; pintar(); });
-    m.append(h("div", { class: "tools" }, busca));
+    const filtro = h("select", { "aria-label": "Mostrar" }, [["", "Comida e bebida"], ["comida", "Só comida"], ["bebida", "Só bebida"]].map(([v, t]) => h("option", { value: v, selected: v === (S.g || "") }, t)));
+    filtro.addEventListener("change", () => { S.g = filtro.value; pintar(); });
+    m.append(h("div", { class: "tools" }, busca, filtro));
     const tb = h("tbody");
     const pintar = () => {
       tb.replaceChildren();
       const q = norm(S.q);
-      for (const l of linhas.filter((l) => !q || norm(l.nome).includes(q)).sort((a, b) => b.valor - a.valor)) {
+      for (const l of linhas.filter((l) => (!q || norm(l.nome).includes(q)) && (!S.g || l.g === S.g)).sort((a, b) => b.valor - a.valor)) {
         const p = S.pos.get(l.cod) || {}, pct = l.custoT != null && l.valor ? l.custoT / l.valor : null;
         const lig = (p.liga || []).map((x) => { const a = alvo(x); return a ? ((x.q && x.q !== 1) ? fmtNum(x.q) + "× " : "") + a.nome : "?"; }).join(" + ");
         const s = l.c.estado === "sem" ? sugestao(l.nome) : null;
         tb.append(h("tr", { class: "tap", onclick: () => ligar(l) },
-          h("td", {}, l.nome, h("small", { class: l.c.estado === "ok" || l.c.estado === "zero" ? "" : "sem", text: p.semCusto ? "sem custo" : lig ? lig + (l.c.estado === "incompleto" ? " · falta custo" : "") : "por ligar" }),
+          h("td", {}, l.nome, h("small", { class: l.c.estado === "ok" || l.c.estado === "zero" ? "" : "sem", text: (l.g === "bebida" ? "bebida · " : "") + (p.semCusto ? "sem custo" : lig ? lig + (l.c.estado === "incompleto" ? " · falta custo" : "") : "por ligar") }),
             s ? h("span", { class: "sug" }, h("small", { text: "→ " + s.nome }), h("button", { class: "btn mini", onclick: (e) => { e.stopPropagation(); gravarLiga(l.cod, { liga: [{ tipo: s.tipo, id: s.id, q: 1 }], semCusto: false }); } }, "Ligar")) : null),
           h("td", { class: "n", text: fmtNum(l.qtd) }), h("td", { class: "n", text: eur(l.valor) }),
           h("td", { class: "n", text: l.c.custo != null ? eur(l.c.custo) : "—" }),
@@ -245,8 +267,8 @@
       }
     };
     pintar();
-    m.append(h("div", { class: "card scroll" }, h("table", { class: "vt" }, h("thead", {}, h("tr", {}, ["Produto no Zonesoft", "Vendidos", "Vendas s/ IVA", "Custo un.", "Food cost", "IVA"].map((t, i) => h("th", { class: i ? "n" : "", text: t })))), tb)));
-    m.append(h("p", { class: "note", text: "Custo das fichas: custo por dose. Vinho: custo da garrafa; copo: garrafa ÷ " + (S.cfgV.coposGarrafa || 5) + " copos. A vermelho, food cost acima de 35%." }));
+    m.append(h("div", { class: "card scroll" }, h("table", { class: "vt" }, h("thead", {}, h("tr", {}, ["Produto no Zonesoft", "Vendidos", "Vendas s/ IVA", "Custo un.", "Custo %", "IVA"].map((t, i) => h("th", { class: i ? "n" : "", text: t })))), tb)));
+    m.append(h("p", { class: "note", text: "Custo das fichas: custo por dose. Vinho: custo da garrafa; copo: garrafa ÷ " + (S.cfgV.coposGarrafa || 5) + " copos. A vermelho, custo acima de 35% do preço. Contam como bebida os vinhos, os cocktails e os artigos das secções Bar, Bebidas, Vinhos e Licorosos." }));
   }
 
   render();
