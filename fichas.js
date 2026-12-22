@@ -26,6 +26,7 @@ function fichasComuns(S, render) {
   // (semConversao: linked, but the article is sold in a unit that does not convert, e.g. by the piece and counted by the kg)
   function precoIng(i) {
     const a = i && i.artigo ? S.prod.get(i.artigo) : null;
+    if (i && i.artigo && !a) return { preco: i.preco ?? null, artigo: null };
     // aproveitamento (0–1): the usable part of what is bought (pomegranate seeds, juice from the fruit), so the article's price ÷ it
     const ap = Number(i && i.aproveitamento) > 0 && Number(i.aproveitamento) <= 1 ? Number(i.aproveitamento) : 1;
     // a juice counted in L from fruit bought by the kg (or the other way): 1 L taken as 1 kg
@@ -33,14 +34,29 @@ function fichasComuns(S, render) {
     if (a) { const v = precoArtigoPor(a, i.unidade) ?? (ap < 1 && troca ? precoArtigoPor(a, troca) : null); return v != null ? { preco: v / ap, artigo: a } : { preco: i.preco ?? null, artigo: a, semConversao: true }; }
     return { preco: i ? i.preco ?? null : null, artigo: null };
   }
+  // a sheet line: {art: order article id, un, qtd, ap (aproveitamento)} since 2026-12-22, or the older {ing: ingredient id}
+  // (now only the house preparations and what has no article). Gives the name, unit and price of what the line uses.
+  function item(r) {
+    if (r && r.art) {
+      const a = S.prod.get(r.art);
+      if (!a) return { nome: r.art + " (artigo apagado)", unidade: r.un || "", preco: null, artigo: null, falta: true };
+      return { nome: a.nome, unidade: r.un || "", ...precoIng({ artigo: r.art, unidade: r.un, aproveitamento: r.ap }) };
+    }
+    const i = r && S.ing.get(r.ing);
+    if (!i) return { nome: (r && r.ing || "?") + " (apagado)", unidade: "", preco: null, artigo: null, falta: true };
+    return { nome: i.nome, unidade: i.unidade || "", ing: i, ...precoIng(i) };
+  }
+  // names offered when adding a line: every order article, then the house preparations (ingredients with no article)
+  const soltosIng = () => [...S.ing].filter(([, i]) => !(i.artigo && S.prod.get(i.artigo)));
+  const nomesLinha = () => [...new Set([...[...S.prod.values()].map((p) => p.nome), ...soltosIng().map(([, i]) => i.nome)].filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt"));
   const fornIng = (i) => { const x = precoIng(i); return x.artigo ? x.artigo.fornecedor || "" : i.fornecedor || ""; };
   // cost of a sheet; a line with a written measure and no number ("q.b.") is not missing
   function custo(f) {
     let total = 0, falta = 0;
     for (const r of f.ingredientes || []) {
-      const i = S.ing.get(r.ing), pr = i ? precoIng(i).preco : null;
+      const x = item(r), pr = x.preco;
       if (r.qtd == null && r.medida) continue;
-      if (!i || pr == null || r.qtd == null) { falta++; continue; }
+      if (x.falta || pr == null || r.qtd == null) { falta++; continue; }
       total += r.qtd * pr;
     }
     const dose = f.doses ? total / f.doses : total;
@@ -67,18 +83,18 @@ function fichasComuns(S, render) {
     frag.append(h("h2", { class: "sec" }, "Ingredientes", h("small", { text: "toque numa linha para mudar" })));
     const tb = h("tbody");
     (f.ingredientes || []).forEach((r, idx) => {
-      const i = S.ing.get(r.ing) || { nome: r.ing + " (apagado)", unidade: "" }, pr = precoIng(i).preco;
+      const i = item(r), pr = i.preco;
       const tot = pr != null && r.qtd != null ? r.qtd * pr : null;
       tb.append(h("tr", { class: "tap", onclick: () => editarLinha(f, idx) },
-        h("td", {}, i.nome, r.nota ? h("small", { class: "nt", text: " " + r.nota }) : null),
+        h("td", {}, i.nome, r.ap && r.ap < 1 ? h("small", { class: "nt", text: " aprov. " + Math.round(r.ap * 100) + "%" }) : null, r.nota ? h("small", { class: "nt", text: " " + r.nota }) : null),
         h("td", { class: "n" }, r.qtd == null ? (r.medida ? r.medida : h("span", { class: "falta", text: "?" })) : fmtNum(r.qtd)), h("td", { text: i.unidade || "" }),
         h("td", { class: "n" }, pr == null ? h("span", { class: "falta", text: "sem preço" }) : eur(pr)), h("td", { class: "n", text: tot == null ? "—" : eur(tot) })));
     });
     const tbl = h("table", { class: "data" }, h("thead", {}, h("tr", {}, h("th", { text: "Ingrediente" }), h("th", { class: "n", text: "Qtd" }), h("th", { text: "Un" }), h("th", { class: "n", text: "Preço" }), h("th", { class: "n", text: "Total" }))),
       tb, h("tfoot", {}, h("tr", {}, h("td", { colspan: 4, text: "Total" + (k.falta ? " (" + k.falta + " sem preço ou quantidade)" : "") }), h("td", { class: "n", text: eur(k.total) }))));
     frag.append(h("div", { class: "card scroll" }, (f.ingredientes || []).length ? tbl : h("div", { class: "empty", text: "Ainda sem ingredientes." })));
-    frag.append(h("div", { class: "tools" }, h("button", { class: "btn", onclick: () => editarLinha(f, -1) }, "+ Ingrediente"),
-      h("a", { class: "note", href: "fornecedores.html#precos" }, "Os preços mudam-se em Fornecedores › Preços, ou nos artigos das Encomendas ›")));
+    frag.append(h("div", { class: "tools" }, h("button", { class: "btn", onclick: () => editarLinha(f, -1) }, "+ Artigo"),
+      h("span", { class: "note", text: "Os preços vêm dos artigos das Encomendas. Mudar o preço numa linha muda-o no artigo." })));
     frag.append(h("h2", { class: "sec" }, cocktail ? "Método" : "Preparação", h("button", { class: "btn", onclick: () => editarPrep(f) }, "Editar")));
     frag.append(h("div", { class: "card" }, f.preparacao ? h("pre", { class: "prep", text: f.preparacao }) : h("div", { class: "empty", text: "Sem preparação escrita." })));
     return frag;
@@ -119,39 +135,50 @@ function fichasComuns(S, render) {
   function editarPrep(f) {
     abrirEditor({ titulo: f.tipo === "cocktail" ? "Método" : "Preparação", campos: [{ k: "preparacao", label: "Passos (um por linha)", tipo: "textarea", rows: 16, obrigatorio: false }], dados: f, guardar: (d) => gravarFicha(f, d) });
   }
-  // one ingredient line; a name that is not in the price list creates a new ingredient
+  // one line: an order article (or a house preparation) with quantity, unit and aproveitamento; a new name creates an order article
+  const CATS_LINHA = () => [...new Set([...S.prod.values()].map((p) => p.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt"));
+  const unDe = (a) => { const b = baseDe(unidadePreco(a)); if (b && b[0] !== "un") return b[0] === "kg" ? "Kg" : "L"; const c = conteudoDe(a); return c ? (c.base === "kg" ? "Kg" : c.base === "l" ? "L" : "un") : "un"; };
   function editarLinha(f, idx) {
-    const r = idx >= 0 ? f.ingredientes[idx] : { ing: "", qtd: null };
-    const i = S.ing.get(r.ing);
-    // the price can be changed here too: an ingredient linked to an order article changes that article's price (one price for both)
-    const a = i && ligado(i) ? S.prod.get(i.artigo) : null;
-    const campoPreco = a ? { k: "preco", label: "Preço do artigo «" + a.nome + "» sem IVA (€ por " + unidadePreco(a) + ")", tipo: "number", dica: "Muda também nas Encomendas e em todas as fichas que o usam." }
-      : { k: "preco", label: "Preço por unidade sem IVA (€)", tipo: "number", dica: i ? "Muda em todas as fichas que usam este ingrediente." : null };
-    abrirEditor({ titulo: idx >= 0 ? "Ingrediente" : "Juntar ingrediente", dados: { nome: i ? i.nome : "", qtd: r.qtd, medida: r.medida || "", nota: r.nota || "", unidade: i ? i.unidade : (f.tipo === "cocktail" ? "L" : "Kg"), preco: a ? a.preco ?? null : i ? i.preco ?? null : null },
-      campos: [{ k: "nome", label: "Ingrediente", lista: "ing-nomes", dica: "Escolha da lista. Um nome novo junta-o à lista de preços." },
-        { k: "qtd", label: "Quantidade na receita", tipo: "number", dica: f.tipo === "cocktail" ? "Na unidade do ingrediente: 5 cL = 0,05 L." : null },
-        { k: "medida", label: "Medida escrita (opcional)", dica: "Mostra isto em vez do número, ex.: q.b., 2 colheres de bar, 8 a 10 folhas." },
+    const r = idx >= 0 ? f.ingredientes[idx] : { qtd: null };
+    const x = idx >= 0 ? item(r) : null, a = x && x.artigo, i = x && !a ? x.ing : null;
+    const cat = $("cats-linha") || document.body.appendChild(h("datalist", { id: "cats-linha" }));
+    cat.replaceChildren(...CATS_LINHA().map((c) => h("option", { value: c })));
+    const lista = $("ing-nomes"); if (lista) lista.replaceChildren(...nomesLinha().map((n) => h("option", { value: n })));
+    const campoPreco = a ? { k: "preco", label: "Preço do artigo sem IVA (€ por " + unidadePreco(a) + ")", tipo: "number", dica: "Muda também nas Encomendas e em todas as fichas que o usam." }
+      : { k: "preco", label: "Preço sem IVA (€ por unidade da linha)", tipo: "number", dica: i ? "Preparação da casa: muda em todas as fichas que a usam." : "Só para um artigo novo." };
+    abrirEditor({ titulo: idx >= 0 ? x.nome : "Juntar à ficha",
+      dados: { nome: x ? (x.falta ? "" : x.nome) : "", qtd: r.qtd, un: x ? x.unidade || (a ? unDe(a) : "") : (f.tipo === "cocktail" ? "L" : "Kg"), ap: r.ap ? Math.round(r.ap * 100) : (i && i.aproveitamento ? Math.round(i.aproveitamento * 100) : null),
+        medida: r.medida || "", nota: r.nota || "", preco: a ? a.preco ?? null : i ? i.preco ?? null : null, categoria: "" },
+      campos: [{ k: "nome", label: "Artigo", lista: "ing-nomes", dica: "Escolha um artigo das encomendas (ou uma preparação da casa). Um nome novo cria o artigo." },
+        { k: "qtd", label: "Quantidade na receita", tipo: "number", dica: f.tipo === "cocktail" ? "5 cL = 0,05 L." : "200 g = 0,2 Kg." },
+        { k: "un", label: "Unidade", tipo: "select", opcoes: UNIDADES, dica: "Se o artigo se compra noutra unidade, a app converte (garrafa de 70 cL, caixa de 60 ovos…)." },
+        { k: "ap", label: "Aproveitamento (%)", tipo: "number", obrigatorio: false, dica: "A parte que se usa do que se compra: bagos da romã, sumo do limão, peixe limpo. Vazio = 100%." },
+        { k: "medida", label: "Medida escrita (opcional)", dica: "Mostra isto em vez do número, ex.: q.b., 2 colheres de bar." },
         { k: "nota", label: "Nota (opcional)", dica: "Ex.: fresco, opcional, em cubo." },
-        { k: "unidade", label: "Unidade (só para ingrediente novo)", tipo: "select", opcoes: UNIDADES },
-        campoPreco],
+        campoPreco,
+        { k: "categoria", label: "Secção nas encomendas (só para artigo novo)", lista: "cats-linha", obrigatorio: false }],
       apagar: idx >= 0 ? () => gravarFicha(f, { ingredientes: f.ingredientes.filter((_, j) => j !== idx) }) : null,
       guardar: async (d) => {
-        let id = [...S.ing].find(([, x]) => norm(x.nome) === norm(d.nome));
-        id = id ? id[0] : null;
-        // same ingredient as before: save a changed price (on the linked article when there is one)
-        if (id && i && id === r.ing) {
-          if (a) { if (d.preco !== (a.preco ?? null)) await S.db.collection("produtos").doc(a.id).update({ preco: d.preco }); }
-          else if (d.preco !== (i.preco ?? null)) await S.db.collection("ingredientes").doc(id).update({ preco: d.preco });
+        const ap = Number(d.ap) > 0 && Number(d.ap) < 100 ? Math.round(Number(d.ap)) / 100 : null;
+        let nova = null;
+        const art = [...S.prod.values()].find((p) => normP(p.nome) === normP(d.nome));
+        const ing = art ? null : soltosIng().find(([, y]) => norm(y.nome) === norm(d.nome));
+        if (art) {
+          if (a && art.id === a.id && d.preco !== (a.preco ?? null)) await S.db.collection("produtos").doc(a.id).update({ preco: d.preco });
+          nova = { art: art.id, un: d.un, qtd: d.qtd };
+        } else if (ing) {
+          if (i && ing[1] === i && d.preco !== (i.preco ?? null)) await S.db.collection("ingredientes").doc(ing[0]).update({ preco: d.preco });
+          nova = { ing: ing[0], qtd: d.qtd };
+        } else {
+          let id = slugId(d.nome); while (S.prod.has(id)) id += "-2";
+          const u = { Kg: "kg", L: "L", un: "un" }[d.un] || "un";
+          await S.db.collection("produtos").doc(id).set({ nome: d.nome, categoria: d.categoria || (f.tipo === "cocktail" ? "Bar" : "Mercearia"), unidade: u, precoUnidade: u, preco: d.preco, fornecedor: "", semanal: false, obs: "Criado na ficha «" + f.nome + "»." });
+          nova = { art: id, un: d.un, qtd: d.qtd };
         }
-        if (!id) {
-          id = slugId(d.nome); while (S.ing.has(id)) id += "-2";
-          // an order article with the same name gives the new ingredient its price
-          const igual = [...S.prod.values()].find((p) => normP(p.nome) === normP(d.nome));
-          await S.db.collection("ingredientes").doc(id).set({ nome: d.nome, grupo: f.tipo === "cocktail" ? "Bar" : "Outros", unidade: d.unidade, preco: d.preco, fornecedor: "", ...(igual ? { artigo: igual.id } : {}) });
-        }
-        const lin = [...(f.ingredientes || [])], nova = { ing: id, qtd: d.qtd };
+        if (ap) nova.ap = ap;
         if (d.medida) nova.medida = d.medida;
         if (d.nota) nova.nota = d.nota;
+        const lin = [...(f.ingredientes || [])];
         if (idx >= 0) lin[idx] = nova; else lin.push(nova);
         await gravarFicha(f, { ingredientes: lin });
       } });
@@ -163,21 +190,22 @@ function fichasComuns(S, render) {
   function viewIng() {
     const frag = document.createDocumentFragment();
     const uso = new Map();
-    for (const f of S.fichas) for (const r of f.ingredientes || []) uso.set(r.ing, (uso.get(r.ing) || 0) + 1);
+    for (const f of S.fichas) for (const r of f.ingredientes || []) if (r.ing) uso.set(r.ing, (uso.get(r.ing) || 0) + 1);
     const q = norm(S.qi);
     const busca = h("input", { type: "search", placeholder: "Procurar ingrediente ou fornecedor", value: S.qi || "", "aria-label": "Procurar ingrediente" });
     busca.addEventListener("input", () => { S.qi = busca.value; const p = busca.selectionStart; render(); const b = document.querySelector("input[type=search]"); b.focus(); b.setSelectionRange(p, p); });
-    frag.append(h("div", { class: "tools" }, busca, h("button", { class: "btn primary", onclick: () => editarIng(null) }, "+ Ingrediente"),
+    frag.append(h("div", { class: "tools" }, busca, h("button", { class: "btn primary", onclick: () => editarIng(null) }, "+ Preparação"),
       h("button", { class: "btn", onclick: () => downloadCsv("precos-ingredientes.csv", [["Ingrediente", "Grupo", "Unidade", "Preço (€)", "Vem do artigo das encomendas", "Fornecedor", "Fichas"],
         ...[...S.ing].map(([id, i]) => { const x = precoIng(i); return [i.nome, i.grupo, i.unidade, x.preco == null ? "" : String(Math.round(x.preco * 10000) / 10000).replace(".", ","), x.artigo ? x.artigo.nome : "", fornIng(i), uso.get(id) || 0]; })]) }, "Excel")));
     const semPreco = [...S.ing.keys()].filter((id) => precoIng(S.ing.get(id)).preco == null && uso.get(id)).length;
     const soltos = [...S.ing.keys()].filter((id) => !ligado(S.ing.get(id))), comSug = S.prod.size ? soltos.filter((id) => sugestao(id)).length : 0;
-    frag.append(h("p", { class: "note", text: "Preços sem IVA dos ingredientes das fichas técnicas. Um ingrediente ligado a um artigo das encomendas usa o preço desse artigo, por isso há um só preço para os dois." +
+    frag.append(h("p", { class: "note", text: "As fichas usam os artigos das Encomendas, com um só preço. Aqui ficam só as preparações da casa (caldos, xaropes, purés) e o que ainda não tem artigo." +
       (semPreco ? " " + semPreco + (semPreco === 1 ? " ingrediente usado está" : " ingredientes usados estão") + " sem preço." : "") }));
     if (comSug) frag.append(h("div", { class: "alerta", style: "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap" },
       h("span", { text: soltos.length + (soltos.length === 1 ? " ingrediente ainda tem" : " ingredientes ainda têm") + " preço próprio; " + comSug + (comSug === 1 ? " parece-se" : " parecem-se") + " com artigos das encomendas." }),
       h("button", { class: "btn primary", onclick: reverLigacoes }, "Rever e ligar")));
-    const ids = [...S.ing.keys()].filter((id) => !q || norm([S.ing.get(id).nome, fornIng(S.ing.get(id))].join(" ")).includes(q));
+    // the articles are the price list now; this shows only what has no article: house preparations and the rest
+    const ids = [...S.ing.keys()].filter((id) => !ligado(S.ing.get(id))).filter((id) => !q || norm([S.ing.get(id).nome, fornIng(S.ing.get(id))].join(" ")).includes(q));
     const grupos = [...new Set(ids.map((id) => S.ing.get(id).grupo || "Outros"))].sort((a, b) => a.localeCompare(b, "pt"));
     for (const g of grupos) {
       const tb = h("tbody");
@@ -200,7 +228,7 @@ function fichasComuns(S, render) {
   const escolherArtigo = (o) => abrirEscolhaArtigo({ db: S.db, produtos: [...S.prod.values()], ...o });
   function editarIng(id) {
     const i = id ? S.ing.get(id) : { unidade: "Kg", grupo: "" };
-    const usam = id ? S.fichas.filter((f) => (f.ingredientes || []).some((r) => r.ing === id)).sort((a, b) => a.nome.localeCompare(b.nome, "pt")) : [];
+    const usam = id ? S.fichas.filter((f) => (f.ingredientes || []).some((r) => r.ing === id || (i.artigo && r.art === i.artigo))).sort((a, b) => a.nome.localeCompare(b.nome, "pt")) : [];
     const x = id ? precoIng(i) : { artigo: null }, a = x.artigo;
     const reabrir = () => editarIng(id);
     let ed;
@@ -231,5 +259,25 @@ function fichasComuns(S, render) {
       } });
   }
 
-  return { custo, precoIng, abrir, viewFicha, editarFicha, novaFicha, editarPrep, editarLinha, viewIng, editarIng, escolherArtigo };
+  return { custo, precoIng, item, nomesLinha, abrir, viewFicha, editarFicha, novaFicha, editarPrep, editarLinha, viewIng, editarIng, escolherArtigo };
+}
+
+// One-off (dados.js entry with correr: "fichasParaArtigos"): every sheet line whose ingredient points to an order article
+// becomes a line on that article, keeping quantity, unit and aproveitamento. House preparations stay as they are.
+async function fichasParaArtigos(db) {
+  const [fichas, ing, prod] = await Promise.all([db.carregar("fichas"), db.carregar("ingredientes"), db.carregar("produtos")]);
+  for (const [id, f] of fichas) {
+    let mudou = false;
+    const lin = (f.ingredientes || []).map((r) => {
+      const i = r && r.ing ? ing.get(r.ing) : null;
+      if (!i || !i.artigo || !prod.has(i.artigo)) return r;
+      mudou = true;
+      const n = { art: i.artigo, un: i.unidade || "un", qtd: r.qtd ?? null };
+      if (Number(i.aproveitamento) > 0 && Number(i.aproveitamento) < 1) n.ap = Number(i.aproveitamento);
+      if (r.medida) n.medida = r.medida;
+      if (r.nota) n.nota = r.nota;
+      return n;
+    });
+    if (mudou) await db.collection("fichas").doc(id).update({ ingredientes: lin });
+  }
 }

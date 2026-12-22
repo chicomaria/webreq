@@ -63,7 +63,7 @@
     const m = $("main"); m.replaceChildren();
     if (!S.db) { m.append(h("div", { class: "empty" }, h("strong", { text: S.db === false ? "Sem ligação à base de dados" : "A carregar…" }))); return; }
     if (!S.loaded.f || !S.loaded.i) { m.append(h("div", { class: "empty" }, h("strong", { text: "A carregar…" }))); return; }
-    $("ing-nomes").replaceChildren(...[...S.ing.values()].map((i) => h("option", { value: i.nome })));
+    $("ing-nomes").replaceChildren(...F.nomesLinha().map((n) => h("option", { value: n })));
     const f = S.sel && S.fichas.find((x) => x.id === S.sel && x.tipo === "cocktail");
     m.append(f ? F.viewFicha(f, { voltar: "‹ Todos os cocktails" }) : viewLista());
   }
@@ -72,7 +72,7 @@
     const frag = document.createDocumentFragment();
     const q = norm(S.q);
     const todos = S.fichas.filter((f) => f.tipo === "cocktail");
-    const lista = todos.filter((f) => !q || norm([f.nome, ...(f.ingredientes || []).map((r) => (S.ing.get(r.ing) || {}).nome)].join(" ")).includes(q))
+    const lista = todos.filter((f) => !q || norm([f.nome, ...(f.ingredientes || []).map((r) => F.item(r).nome)].join(" ")).includes(q))
       .sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
     if (!q) frag.append(cartaoBar());
     const busca = h("input", { type: "search", placeholder: "Procurar cocktail ou ingrediente", value: S.q, "aria-label": "Procurar cocktail" });
@@ -100,7 +100,7 @@
   }
   function cartao(f) {
     const k = F.custo(f), aberto = S.abertos.has(f.id);
-    const ings = (f.ingredientes || []).map((r) => { const i = S.ing.get(r.ing) || { nome: r.ing }; return h("li", {}, h("b", { text: medidaTxt(r, i) }), h("span", {}, i.nome, r.nota ? h("small", { text: " " + r.nota }) : null)); });
+    const ings = (f.ingredientes || []).map((r) => { const i = F.item(r); return h("li", {}, h("b", { text: medidaTxt(r, i) }), h("span", {}, i.nome, r.nota ? h("small", { text: " " + r.nota }) : null)); });
     const ps = passos(f.preparacao), dicas = passos(f.dicas);
     const linha = (t, v) => v ? [h("dt", { text: t }), h("dd", { text: v })] : null;
     return h("div", { class: "card ck", id: "ck-" + f.id },
