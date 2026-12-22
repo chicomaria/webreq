@@ -28,7 +28,9 @@ function fichasComuns(S, render) {
     const a = i && i.artigo ? S.prod.get(i.artigo) : null;
     // aproveitamento (0–1): the usable part of what is bought (pomegranate seeds, juice from the fruit), so the article's price ÷ it
     const ap = Number(i && i.aproveitamento) > 0 && Number(i.aproveitamento) <= 1 ? Number(i.aproveitamento) : 1;
-    if (a) { const v = precoArtigoPor(a, i.unidade); return v != null ? { preco: v / ap, artigo: a } : { preco: i.preco ?? null, artigo: a, semConversao: true }; }
+    // a juice counted in L from fruit bought by the kg (or the other way): 1 L taken as 1 kg
+    const troca = { kg: "L", l: "Kg" }[normP(i && i.unidade)];
+    if (a) { const v = precoArtigoPor(a, i.unidade) ?? (ap < 1 && troca ? precoArtigoPor(a, troca) : null); return v != null ? { preco: v / ap, artigo: a } : { preco: i.preco ?? null, artigo: a, semConversao: true }; }
     return { preco: i ? i.preco ?? null : null, artigo: null };
   }
   const fornIng = (i) => { const x = precoIng(i); return x.artigo ? x.artigo.fornecedor || "" : i.fornecedor || ""; };
