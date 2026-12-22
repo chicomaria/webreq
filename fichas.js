@@ -26,7 +26,9 @@ function fichasComuns(S, render) {
   // (semConversao: linked, but the article is sold in a unit that does not convert, e.g. by the piece and counted by the kg)
   function precoIng(i) {
     const a = i && i.artigo ? S.prod.get(i.artigo) : null;
-    if (a) { const v = precoArtigoPor(a, i.unidade); return v != null ? { preco: v, artigo: a } : { preco: i.preco ?? null, artigo: a, semConversao: true }; }
+    // aproveitamento (0–1): the usable part of what is bought (pomegranate seeds, juice from the fruit), so the article's price ÷ it
+    const ap = Number(i && i.aproveitamento) > 0 && Number(i.aproveitamento) <= 1 ? Number(i.aproveitamento) : 1;
+    if (a) { const v = precoArtigoPor(a, i.unidade); return v != null ? { preco: v / ap, artigo: a } : { preco: i.preco ?? null, artigo: a, semConversao: true }; }
     return { preco: i ? i.preco ?? null : null, artigo: null };
   }
   const fornIng = (i) => { const x = precoIng(i); return x.artigo ? x.artigo.fornecedor || "" : i.fornecedor || ""; };

@@ -6,10 +6,10 @@ const normP = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").to
 // units an article can be priced in, as [base unit, factor]: 1 g = 0.001 kg
 const UNID_BASE = { kg: ["kg", 1], g: ["kg", 0.001], l: ["l", 1], lt: ["l", 1], cl: ["l", 0.01], ml: ["l", 0.001], un: ["un", 1], uni: ["un", 1], unid: ["un", 1] };
 const baseDe = (u) => UNID_BASE[normP(u).replace(/\.$/, "")] || null;
-// what one piece of the article holds (a 70 cl bottle, a 2 kg bag): the conteudo field ("70 cl"), else read from the name
+// what one piece of the article holds (a 70 cl bottle, a 2 kg bag, a box of 60 un): the conteudo field ("70 cl"), else read from the name
 function conteudoDe(p) {
   const ler = (t) => {
-    const m = String(t || "").replace(/(\d),(\d)/g, "$1.$2").match(/(\d+(?:\.\d+)?)\s*(kg|g|lt|l|cl|ml)(?![a-z])/i);
+    const m = String(t || "").replace(/(\d),(\d)/g, "$1.$2").match(/(\d+(?:\.\d+)?)\s*(kg|g|lt|l|cl|ml|un|unid|uni)(?![a-z])/i);
     if (!m) return null;
     const b = baseDe(m[2]);
     return b && Number(m[1]) > 0 ? { qtd: Number(m[1]) * b[1], base: b[0] } : null;
