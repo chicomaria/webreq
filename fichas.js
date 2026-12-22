@@ -144,8 +144,8 @@ function fichasComuns(S, render) {
     const cat = $("cats-linha") || document.body.appendChild(h("datalist", { id: "cats-linha" }));
     cat.replaceChildren(...CATS_LINHA().map((c) => h("option", { value: c })));
     const lista = $("ing-nomes"); if (lista) lista.replaceChildren(...nomesLinha().map((n) => h("option", { value: n })));
-    const campoPreco = a ? { k: "preco", label: "Preço do artigo sem IVA (€ por " + unidadePreco(a) + ")", tipo: "number", dica: "Muda também nas Encomendas e em todas as fichas que o usam." }
-      : { k: "preco", label: "Preço sem IVA (€ por unidade da linha)", tipo: "number", dica: i ? "Preparação da casa: muda em todas as fichas que a usam." : "Só para um artigo novo." };
+    const campoPreco = a ? { k: "preco", label: "Preço do artigo com IVA (€ por " + unidadePreco(a) + ")", tipo: "number", dica: "Muda também nas Encomendas e em todas as fichas que o usam." }
+      : { k: "preco", label: "Preço com IVA (€ por unidade da linha)", tipo: "number", dica: i ? "Preparação da casa: muda em todas as fichas que a usam." : "Só para um artigo novo." };
     abrirEditor({ titulo: idx >= 0 ? x.nome : "Juntar à ficha",
       dados: { nome: x ? (x.falta ? "" : x.nome) : "", qtd: r.qtd, un: x ? x.unidade || (a ? unDe(a) : "") : (f.tipo === "cocktail" ? "L" : "Kg"), ap: r.ap ? Math.round(r.ap * 100) : (i && i.aproveitamento ? Math.round(i.aproveitamento * 100) : null),
         medida: r.medida || "", nota: r.nota || "", preco: a ? a.preco ?? null : i ? i.preco ?? null : null, categoria: "" },
@@ -245,7 +245,7 @@ function fichasComuns(S, render) {
           h("button", { type: "button", class: "btn", onclick: () => { ed.fechar(); escolherArtigo({ col: "ingredientes", id, nome: i.nome, un: i.unidade, depois: reabrir }); } }, sug ? "Outro artigo…" : "Ligar a um artigo das encomendas"));
     const topo = usam.length || ligacao ? h("div", {}, ligacao, usam.length ? h("p", { class: "note", style: "margin:0 0 10px" }, "Usado em: ", usam.map((f, n) => [n ? ", " : "", h("a", { href: paginaFicha(f) }, f.nome)])) : null) : null;
     const campos = [{ k: "nome", label: "Nome" },
-      a ? { k: "precoArtigo", label: "Preço do artigo sem IVA (€ por " + unidadePreco(a) + ")", tipo: "number", dica: "Muda também nas Encomendas." } : { k: "preco", label: "Preço sem IVA (€)", tipo: "number" },
+      a ? { k: "precoArtigo", label: "Preço do artigo com IVA (€ por " + unidadePreco(a) + ")", tipo: "number", dica: "Muda também nas Encomendas." } : { k: "preco", label: "Preço sem IVA (€)", tipo: "number" },
       { k: "unidade", label: "Por", tipo: "select", opcoes: UNIDADES },
       { k: "grupo", label: "Grupo", lista: "grupos-ing", dica: "Proteínas, Legumes, Bar…" },
       a ? null : { k: "fornecedor", label: "Fornecedor", lista: "forn-nomes" }, { k: "obs", label: "Notas", tipo: "textarea" }].filter(Boolean);
