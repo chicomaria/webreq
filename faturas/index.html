@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#7c1a10">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://amzvovfwbfxaubotcrot.supabase.co wss://amzvovfwbfxaubotcrot.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Faturas por pagar</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Faturas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="../base.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../db.js"></script>
+<style>
+/* Mesmo aspeto do back office, com o vermelho escuro do site no lugar do azul. */
+:root { --accent: #7c1a10; --accent-soft: #f4e3e0; --late: #9b2014; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --accent: #ff8a7a; --accent-soft: #3a1f1b; --late: #ff8a7a; } }
+.brand h1 .home { color: var(--accent); }
+.figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 10px 0 4px; }
+.fig { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; }
+.fig b { display: block; font-family: var(--font-display); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fig span { color: var(--muted); font-size: 12px; }
+.fig.late b { color: var(--late); }
+.barra { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+#q { flex: 1 1 160px; max-width: 260px; border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 6px 10px; font-size: 16px; }
+h2.sec.late { color: var(--late); }
+ul.lista { list-style: none; margin: 0; padding: 0; }
+li.f { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px; border-bottom: 1px solid var(--line); align-items: start; }
+li.f:last-child { border-bottom: 0; }
+li.f.done { opacity: .6; }
+.ck { width: 40px; height: 40px; border: 2px solid var(--ink); background: var(--paper); border-radius: 8px; display: grid; place-items: center; padding: 0; color: var(--paper); }
+.ck svg { width: 24px; height: 24px; }
+li.done .ck { background: var(--ok); border-color: var(--ok); }
+.ck:disabled { opacity: .5; cursor: wait; }
+.who { font-weight: 700; font-size: 16px; }
+.what { color: var(--muted); font-size: 14px; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tag { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); }
+.tag.m { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+.tag.w { color: var(--late); border-color: var(--late); background: transparent; }
+.pay { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; }
+.pay span { display: inline-flex; gap: 6px; align-items: center; }
+.pay em { font-style: normal; color: var(--muted); }
+.pay code { font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; }
+.cp { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 600; color: var(--accent); min-height: 30px; }
+.amt { text-align: right; white-space: nowrap; }
+.amt b { display: block; font-family: var(--font-display); font-size: 20px; font-variant-numeric: tabular-nums; }
+.amt span { font-size: 13px; color: var(--muted); }
+.amt span.late { color: var(--late); font-weight: 700; }
+.amt a { font-size: 13px; color: var(--accent); }
+.note { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.err { font-size: 13px; color: var(--late); margin-top: 4px; }
+details.pagas { margin-top: 18px; }
+details.pagas summary { cursor: pointer; font-family: var(--font-display); font-weight: 700; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; min-height: 40px; display: flex; align-items: center; }
+#entrar { max-width: 360px; margin: 48px auto; padding: 20px; display: grid; gap: 10px; }
+#entrar img { width: 72px; height: 72px; border-radius: 14px; }
+#entrar label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+#entrar input { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 10px; font-size: 16px; color: var(--ink); }
+#entrar .btn { justify-content: center; padding: 10px; }
+#entrar p { margin: 0; font-size: 13px; color: var(--muted); }
+#entrar p.err { color: var(--late); }
+#toastF { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--paper); padding: 10px 14px; border-radius: 10px; font-size: 14px; display: none; gap: 12px; align-items: center; max-width: 92vw; z-index: 30; }
+#toastF button { background: none; border: 1px solid var(--paper); color: var(--paper); border-radius: 6px; padding: 5px 10px; font-size: 13px; }
+@media (max-width: 600px) {
+  .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  li.f { grid-template-columns: 44px minmax(0, 1fr); }
+  .amt { grid-column: 2; text-align: left; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .amt b { display: inline; }
+}
+</style>
+</head>
+<body>
+<form id="entrar" class="card" hidden autocomplete="on">
+  <img src="icon-192.png" alt="Chico Maria">
+  <strong style="font-family:var(--font-display);font-size:22px;text-transform:uppercase">Faturas por pagar</strong>
+  <p>Área privada. Entre com a sua conta pessoal (não é o código da equipa).</p>
+  <label>E-mail <input id="em" type="email" autocomplete="username" required></label>
+  <label>Palavra-passe <input id="pw" type="password" autocomplete="current-password" required></label>
+  <button class="btn primary" type="submit">Entrar</button>
+  <p id="entrarMsg" role="status"></p>
+</form>
+
+<div class="wrap" id="app" hidden>
+  <header class="top">
+    <div class="brand">
+      <h1><span class="home">Chico Maria</span> Faturas por pagar</h1>
+      <button class="btn" id="sair" type="button">Sair</button>
+    </div>
+    <div class="sub" id="sub" style="color:var(--muted);font-size:12px;margin-top:2px">A carregar…</div>
+  </header>
+  <div class="figs" id="figs"></div>
+  <div class="barra">
+    <div class="chips" role="group" aria-label="Filtrar">
+      <button type="button" data-f="todas" aria-pressed="true">Todas</button>
+      <button type="button" data-f="piolho" aria-pressed="false">Piolho</button>
+      <button type="button" data-f="chico" aria-pressed="false">Chico Maria</button>
+      <button type="button" data-f="pessoal" aria-pressed="false">Pessoal</button>
+    </div>
+    <input id="q" type="search" placeholder="Procurar fornecedor" aria-label="Procurar fornecedor">
+  </div>
+  <div id="list"></div>
+  <details class="pagas" id="paid"><summary>Pagas</summary><div class="card"><ul class="lista" id="paidlist"></ul></div></details>
+</div>
+<div id="toastF" role="status"><span id="tmsg"></span><button id="tundo" type="button">Desfazer</button></div>
+
+<script>
+(() => {
+"use strict";
+// Ligação ao Supabase: SUPABASE_URL e SUPABASE_KEY vêm do db.js do back office. O acesso às faturas é controlado no Supabase (só a conta do dono as lê).
+
+const ENT = { piolho: "Piolho", chico: "Chico Maria", pessoal: "Pessoal" };
+const MET = { mb: "Multibanco", transferencia: "Transferência", debito: "Débito direto", duc: "DUC (Finanças)", mbway: "MB Way", portal: "Portal / app", outro: "Ver aviso no e-mail" };
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const eur = (n) => typeof n === "number" ? n.toLocaleString("pt-PT", { style: "currency", currency: "EUR" }) : "—";
+const hoje = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+const pd = (s) => { if (!s) return null; const [y, m, d] = String(s).slice(0, 10).split("-").map(Number); return new Date(y, m - 1, d); };
+const dias = (s) => { const d = pd(s); return d ? Math.round((d - hoje()) / 864e5) : null; };
+const fd = (s) => { const d = pd(s); return d ? d.toLocaleDateString("pt-PT", { day: "numeric", month: "short" }) : ""; };
+const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg>';
+
+let sb = null, rows = [], filt = "todas", q = "", busy = new Set(), undo = null, canal = null;
+
+// sessão guardada à parte da sessão da equipa, e só neste separador/app
+sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "chicomaria-faturas-auth" } });
+
+function mostrarEntrar(msg, erro) {
+  $("#app").hidden = true; $("#entrar").hidden = false;
+  rows = []; $("#list").innerHTML = ""; $("#paidlist").innerHTML = ""; $("#figs").innerHTML = "";
+  const m = $("#entrarMsg"); m.textContent = msg || ""; m.className = erro ? "err" : "";
+}
+$("#entrar").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const m = $("#entrarMsg"); m.className = ""; m.textContent = "A entrar…";
+  const { error } = await sb.auth.signInWithPassword({ email: $("#em").value.trim(), password: $("#pw").value });
+  $("#pw").value = "";
+  if (error) { m.className = "err"; m.textContent = /invalid/i.test(error.message) ? "E-mail ou palavra-passe errados." : "Não consegui entrar: " + error.message; return; }
+  abrir();
+});
+$("#sair").addEventListener("click", sair);
+async function sair(msg) { if (canal) { sb.removeChannel(canal); canal = null; } await sb.auth.signOut().catch(() => {}); mostrarEntrar(typeof msg === "string" ? msg : ""); }
+
+
+function payHtml(r) {
+  const p = [], cp = (v) => `<button class="cp" type="button" data-cp="${esc(v)}">Copiar</button>`;
+  if (r.mb && r.mb.referencia) p.push(`<span><em>Entidade</em> <code>${esc(r.mb.entidade)}</code></span>`, `<span><em>Ref.</em> <code>${esc(r.mb.referencia)}</code> ${cp(String(r.mb.referencia).replace(/\s/g, ""))}</span>`);
+  if (r.duc) p.push(`<span><em>Ref. DUC</em> <code>${esc(r.duc)}</code> ${cp(String(r.duc).replace(/\s/g, ""))}</span>`);
+  if (r.iban) p.push(`<span><em>IBAN</em> <code>${esc(r.iban)}</code> ${cp(String(r.iban).replace(/\s/g, ""))}</span>`);
+  if (r.mbway) p.push(`<span><em>MB Way</em> <code>${esc(r.mbway)}</code></span>`);
+  if (r.metodo === "debito") p.push(`<span><em>Débito automático${r.debitoData ? " a " + esc(fd(r.debitoData)) : ""}</em></span>`);
+  return p.length ? `<div class="pay">${p.join("")}</div>` : "";
+}
+function item(r) {
+  const d = dias(r.vencimento), pago = r.estado === "pago";
+  const due = pago ? `pago ${esc(fd(r.pagoEm))}` : !r.vencimento ? "sem prazo" : d < 0 ? `venceu há ${-d} dia${d === -1 ? "" : "s"}` : d === 0 ? "vence hoje" : `até ${esc(fd(r.vencimento))}`;
+  const late = !pago && d !== null && d < 0;
+  const link = typeof r.link === "string" && r.link.startsWith("https://mail.google.com/") ? `<a href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">Abrir e-mail</a>` : "";
+  return `<li class="f${pago ? " done" : ""}">
+<button class="ck" type="button" data-ck="${esc(r.id)}" aria-pressed="${pago}" aria-label="${pago ? "Desmarcar pago" : "Marcar como pago"}: ${esc(r.fornecedor)}"${busy.has(r.id) ? " disabled" : ""}>${pago ? tick : ""}</button>
+<div><div class="who">${esc(r.fornecedor)}</div><div class="what">${esc(r.descricao || "")}${r.numero ? " · " + esc(r.numero) : ""}</div>
+<div class="tags"><span class="tag m">${esc(MET[r.metodo] || r.metodo || "?")}</span><span class="tag">${esc(ENT[r.entidade] || r.entidade || "")}</span>${r.aviso ? `<span class="tag w">${esc(r.aviso)}</span>` : ""}</div>
+${payHtml(r)}${r.nota ? `<div class="note">${esc(r.nota)}</div>` : ""}${r._err ? `<div class="err">${esc(r._err)}</div>` : ""}</div>
+<div class="amt"><b>${eur(r.valor)}</b><span class="${late ? "late" : ""}">${due}</span>${link ? "<br>" + link : ""}</div></li>`;
+}
+function sec(titulo, lista, cls) {
+  if (!lista.length) return "";
+  const s = lista.reduce((a, r) => a + (r.valor || 0), 0);
+  return `<h2 class="sec ${cls || ""}">${esc(titulo)}<small>${lista.length} · ${eur(s)}</small></h2><div class="card"><ul class="lista">${lista.map(item).join("")}</ul></div>`;
+}
+function render() {
+  const vis = rows.filter((r) => (filt === "todas" || r.entidade === filt) && (!q || (r.fornecedor + " " + (r.descricao || "")).toLowerCase().includes(q)));
+  const abertas = vis.filter((r) => r.estado !== "pago"), pagas = vis.filter((r) => r.estado === "pago");
+  const porPrazo = (a, b) => (a.vencimento || "9999").localeCompare(b.vencimento || "9999");
+  const manual = abertas.filter((r) => r.metodo !== "debito").sort(porPrazo), deb = abertas.filter((r) => r.metodo === "debito").sort(porPrazo);
+  const atraso = manual.filter((r) => dias(r.vencimento) !== null && dias(r.vencimento) < 0);
+  const semana = manual.filter((r) => { const d = dias(r.vencimento); return d !== null && d >= 0 && d <= 7; });
+  const depois = manual.filter((r) => !atraso.includes(r) && !semana.includes(r));
+  const soma = (l) => l.reduce((a, r) => a + (r.valor || 0), 0);
+  $("#figs").innerHTML = [["Por pagar", manual, ""], ["Em atraso", atraso, "late"], ["Próximos 7 dias", semana, ""], ["Débitos diretos", deb, ""]]
+    .map(([t, l, c]) => `<div class="fig ${c}"><b>${eur(soma(l))}</b><span>${t} · ${l.length}</span></div>`).join("");
+  const html = sec("Em atraso", atraso, "late") + sec("Vence nos próximos 7 dias", semana) + sec("Mais tarde ou sem prazo", depois) + sec("Débitos diretos (pagam-se sozinhos)", deb);
+  $("#list").innerHTML = html || '<div class="empty"><strong>Nada por pagar</strong>neste filtro.</div>';
+  pagas.sort((a, b) => (b.pagoEm || "").localeCompare(a.pagoEm || ""));
+  $("#paidlist").innerHTML = pagas.slice(0, 60).map(item).join("") || '<li class="empty">Nenhuma ainda.</li>';
+  $("#paid summary").textContent = `Pagas (${pagas.length})`;
+}
+function toast(msg, fn) { $("#tmsg").textContent = msg; undo = fn; $("#tundo").style.display = fn ? "" : "none"; const t = $("#toastF"); t.style.display = "flex"; clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = "none"), 7000); }
+
+async function marcar(id, pago) {
+  const r = rows.find((x) => x.id === id); if (!r || busy.has(id)) return;
+  busy.add(id); r._err = ""; render();
+  const { data, error } = await sb.rpc("contas_marcar_pago", { p_id: id, p_pago: pago });
+  busy.delete(id);
+  if (error) { r._err = error.code === "42501" ? "Sem acesso. Entre de novo." : "Não foi possível guardar. Tente de novo."; render(); return; }
+  Object.assign(r, data); render();
+  toast(pago ? `${r.fornecedor}: pago. A etiqueta PAGO no Gmail é posta na verificação da manhã.` : `${r.fornecedor}: de volta a por pagar`, () => marcar(id, !pago));
+}
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-ck]"); if (c) { const r = rows.find((x) => x.id === c.dataset.ck); if (r) marcar(r.id, r.estado !== "pago"); return; }
+  const b = e.target.closest("[data-cp]"); if (b) { navigator.clipboard.writeText(b.dataset.cp).then(() => { b.textContent = "Copiado"; setTimeout(() => (b.textContent = "Copiar"), 1500); }, () => { b.textContent = "Selecione o texto"; }); return; }
+  const f = e.target.closest("[data-f]"); if (f) { filt = f.dataset.f; document.querySelectorAll("[data-f]").forEach((x) => x.setAttribute("aria-pressed", x === f)); render(); }
+});
+$("#tundo").addEventListener("click", () => { $("#toastF").style.display = "none"; if (undo) undo(); });
+$("#q").addEventListener("input", (e) => { q = e.target.value.trim().toLowerCase(); render(); });
+
+async function carregar() {
+  const [{ data, error }, meta] = await Promise.all([
+    sb.from("contas_pagar").select("id,data"),
+    sb.from("contas_meta").select("data").eq("id", "estado").maybeSingle(),
+  ]);
+  if (error) { $("#sub").textContent = "Erro ao ler as faturas: " + error.message; return; }
+  if (!data.length && !meta.data) { await sair("Esta conta não tem acesso às faturas."); return; }
+  const erros = new Map(rows.map((r) => [r.id, r._err]));
+  rows = data.map((d) => ({ ...d.data, id: d.id, _err: erros.get(d.id) || "" }));
+  const m = (meta.data && meta.data.data) || {};
+  $("#sub").textContent = m.ultimaVerificacao ? `Verificado no Gmail a ${m.ultimaVerificacao}. ${m.resumo || ""}` : "Ainda sem verificação automática.";
+  render();
+}
+async function abrir() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { mostrarEntrar(); return; }
+  $("#entrar").hidden = true; $("#app").hidden = false;
+  await carregar();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#app").hidden) carregar(); });
+sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") mostrarEntrar(); });
+abrir();
+})();
+</script>
+</body>
+</html>
