@@ -84,7 +84,7 @@ details.prato .acts { display: flex; gap: 8px; justify-content: flex-end; flex-w
     const pronto = S.tab === "manual" ? S.loaded.p : S.loaded.f && S.loaded.i;
     if (!pronto) { m.append(h("div", { class: "empty" }, h("strong", { text: "A carregar…" }))); return; }
     if (S.tab === "manual") return m.append(viewManual());
-    $("ing-nomes").replaceChildren(...[...S.ing.values()].map((i) => h("option", { value: i.nome })));
+    $("ing-nomes").replaceChildren(...F.nomesLinha().map((n) => h("option", { value: n })));
     const f = S.sel && S.fichas.find((x) => x.id === S.sel);
     if (!f) return m.append(viewLista());
     const p = pratoDe(f);
@@ -102,7 +102,7 @@ details.prato .acts { display: flex; gap: 8px; justify-content: flex-end; flex-w
     const busca = h("input", { type: "search", placeholder: "Procurar prato", value: S.q, "aria-label": "Procurar prato" });
     busca.addEventListener("input", () => { S.q = busca.value; const p = busca.selectionStart; render(); const b = document.querySelector("input[type=search]"); b.focus(); b.setSelectionRange(p, p); });
     frag.append(h("div", { class: "tools" }, busca, h("button", { class: "btn primary", onclick: () => F.novaFicha("prato", { categoria: "Paparicos", atual: true }) }, "+ Nova ficha")));
-    frag.append(h("p", { class: "note", text: "Custo por dose a partir dos preços dos ingredientes (em Fornecedores e preços). Preço sugerido = custo × 3 (food cost de 33%)." }));
+    frag.append(h("p", { class: "note", text: "Custo por dose a partir dos preços dos artigos das Encomendas. Preço sugerido = custo × 3 (food cost de 33%)." }));
     if (!lista.length) { frag.append(h("div", { class: "card empty" }, h("strong", { text: "Nenhuma ficha" }), "Use + Nova ficha.")); return frag; }
     const porSeccao = (fs) => [...new Set([...SEC, ...fs.map((f) => f.categoria || "Outros")])].map((c) => {
       const xs = fs.filter((f) => (f.categoria || "Outros") === c).sort((a, b) => a.nome.localeCompare(b.nome, "pt"));

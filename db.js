@@ -5,9 +5,22 @@ const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 
 // Small document store on top of one Supabase table (docs: col, id, data jsonb), live via Realtime.
 function supabaseDb(sb) {
-  const T = "docs", cache = new Map(), subs = new Map(), carregadas = new Set();
-  // pages only hear about a collection once it has been read from the server (an empty cache is not "no documents")
-  const emit = (col) => { if (carregadas.has(col)) (subs.get(col) || []).forEach((fn) => fn()); };
+  const T = "docs", cache = new Map(), subs = new Map(), carregadas = new Set(), guardadas = new Map();
+  // pages only hear about a collection once it has been read from the server (an empty cache is not "no documents"),
+  // or, with no connection, once the copy saved on this phone has been put in its place
+  const emit = (col) => { if (carregadas.has(col) || guardadas.has(col)) (subs.get(col) || []).forEach((fn) => fn()); if (carregadas.has(col)) offline.guardar(col, cache.get(col)); };
+  // offline: shows the last copy saved on this phone (read-only in practice: writes still need the server)
+  async function usarGuardado(col) {
+    if (carregadas.has(col) || guardadas.has(col)) return;
+    const g = await offline.ler(col); if (!g || carregadas.has(col)) return;
+    guardadas.set(col, g.em); cache.set(col, new Map(g.rows)); emit(col); avisoGuardado();
+  }
+  function avisoGuardado() {
+    const el = document.getElementById("sub"); if (!el || !erroTxt || !guardadas.size) return;
+    const em = new Date(Math.min(...guardadas.values()));
+    const txt = erroTxt.replace(/ · a mostrar .*$/, "") + " · a mostrar os dados guardados neste telemóvel a " + em.toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    erroTxt = txt; el.textContent = txt;
+  }
   const fail = (error, status) => { const e = new Error(error.message || "erro"); e.code = error.code; e.status = status; throw e; };
   // a failed read says why in the page subtitle; the page's own text comes back once every collection reads again
   // (unless the page wrote something else in the meantime)
@@ -22,6 +35,8 @@ function supabaseDb(sb) {
       renovadoEm = Date.now();
       sb.auth.refreshSession().then(({ error }) => { if (!error) reloadAll(); });
     }
+    usarGuardado(col).catch(() => {});
+    avisoGuardado();
   }
   async function load(col) {
     // without a session the rules return empty lists, which would look like lost data
@@ -31,12 +46,13 @@ function supabaseDb(sb) {
     if (error) fail(error, status);
     falhadas.delete(col);
     if (erroTxt != null && !falhadas.size) { const el = document.getElementById("sub"); if (el && el.textContent === erroTxt) el.textContent = subAntes; subAntes = erroTxt = null; }
-    cache.set(col, new Map(data.map((r) => [r.id, r.data]))); carregadas.add(col); emit(col);
+    cache.set(col, new Map(data.map((r) => [r.id, r.data]))); carregadas.add(col); guardadas.delete(col); emit(col);
   }
   const reloadAll = () => { for (const c of cache.keys()) load(c).catch((e) => semLigacao(e, c)); };
   // a session that ends while the page is open goes back to the team-code screen, saying why when it is known
   sb.auth.onAuthStateChange((ev) => {
     if (ev !== "SIGNED_OUT") return;
+    offline.apagar();
     try { sessionStorage.setItem("cm-saiu", erroTxt || "A sessão deste telemóvel terminou."); } catch (e) {}
     location.reload();
   });
@@ -51,10 +67,27 @@ function supabaseDb(sb) {
   // phones sleep and miss events: refresh when the app comes back to the screen
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reloadAll(); });
   window.addEventListener("online", reloadAll);
+  // every few hours, a full copy of the database is saved on the phone (about 1 MB), so pages not opened lately also work offline
+  setTimeout(async () => {
+    try {
+      if (navigator.onLine === false || Date.now() - Number(localStorage.getItem("cm-offline-tudo") || 0) < 6 * 3600e3) return;
+      const { data: s } = await sb.auth.getSession(); if (!s || !s.session) return;
+      const por = new Map();
+      for (let de = 0; ; de += 1000) {
+        const { data, error } = await sb.from(T).select("col,id,data").order("col").order("id").range(de, de + 999);
+        if (error) return;
+        for (const r of data) { if (!por.has(r.col)) por.set(r.col, new Map()); por.get(r.col).set(r.id, r.data); }
+        if (data.length < 1000) break;
+      }
+      for (const [col, m] of por) if (!carregadas.has(col)) offline.guardar(col, m);
+      localStorage.setItem("cm-offline-tudo", String(Date.now()));
+    } catch (e) {}
+  }, 5000);
   function watch(col, fn) {
     if (!subs.has(col)) subs.set(col, []);
     subs.get(col).push(fn);
-    if (!cache.has(col)) { cache.set(col, new Map()); load(col).catch((e) => semLigacao(e, col)); } else if (carregadas.has(col)) fn();
+    if (!cache.has(col)) { cache.set(col, new Map()); if (navigator.onLine === false) usarGuardado(col).catch(() => {}); load(col).catch((e) => semLigacao(e, col)); }
+    else if (carregadas.has(col) || guardadas.has(col)) fn();
   }
   // writes only touch collections already cached; one that is not loaded yet is read fresh by the first watch()
   // (creating an empty entry here made a later watch() show that collection as empty)
@@ -113,6 +146,26 @@ function supabaseDb(sb) {
     }),
   };
 }
+// Copy of each collection on this phone (IndexedDB), so the pages still show the data with no connection.
+// Saved after every read from the server; erased when the session ends.
+const offline = (() => {
+  let dbp = null; const tm = new Map();
+  const abrir = () => dbp || (dbp = new Promise((ok, ko) => {
+    const r = indexedDB.open("chicomaria-offline", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("cols");
+    r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+  }));
+  const tx = async (modo, fn) => { const d = await abrir(); return new Promise((ok, ko) => { const t = d.transaction("cols", modo); const r = fn(t.objectStore("cols")); t.oncomplete = () => ok(r && r.result); t.onerror = () => ko(t.error); }); };
+  return {
+    ler: (col) => tx("readonly", (s) => s.get(col)).catch(() => null),
+    guardar(col, m) {
+      if (!m || typeof indexedDB === "undefined") return;
+      clearTimeout(tm.get(col));
+      tm.set(col, setTimeout(() => tx("readwrite", (s) => s.put({ em: Date.now(), rows: [...m] }, col)).catch(() => {}), 1500));
+    },
+    apagar: () => { try { indexedDB.deleteDatabase("chicomaria-offline"); } catch (e) {} },
+  };
+})();
 const fileDownloads = {
   async save({ filename, data }) {
     const url = URL.createObjectURL(new Blob([data], { type: "application/pdf" }));

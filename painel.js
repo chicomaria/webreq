@@ -14,6 +14,8 @@ async function aplicarDados(db) {
   const sub = $("sub"), antes = sub ? sub.textContent : "";
   if (sub) sub.textContent = "A preparar os dados…";
   for (const d of falta) {
+    // correr: a one-off function a page brings (e.g. fichas.js); a page without it leaves the entry for the next page
+    if (d.correr && typeof window[d.correr] !== "function") continue;
     const rows = [];
     for (const [col, docs] of Object.entries(d.novos || {})) {
       const existe = col === "config" ? cfg : await db.carregar(col);
@@ -22,6 +24,7 @@ async function aplicarDados(db) {
     if (rows.length) await db.gravarVarios(rows);
     for (const [col, docs] of Object.entries(d.atualizar || {})) for (const [id, patch] of Object.entries(docs)) await db.collection(col).doc(id).update(patch);
     for (const [col, ids] of Object.entries(d.apagar || {})) for (const id of ids) await db.collection(col).doc(id).delete();
+    if (d.correr) await window[d.correr](db);
     feitas.add(d.id);
     await db.doc("config/dados").set({ feitas: [...feitas] });
   }
