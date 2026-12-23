@@ -116,7 +116,6 @@ details.pagas summary { cursor: pointer; font-family: var(--font-display); font-
 (() => {
 "use strict";
 // Ligação ao Supabase: SUPABASE_URL e SUPABASE_KEY vêm do db.js do back office. O acesso às faturas é controlado no Supabase (só a conta do dono as lê).
-const SAIR_APOS_MIN = 30; // sem uso, a sessão fecha sozinha
 
 const ENT = { piolho: "Piolho", chico: "Chico Maria", pessoal: "Pessoal" };
 const MET = { mb: "Multibanco", transferencia: "Transferência", debito: "Débito direto", duc: "DUC (Finanças)", mbway: "MB Way", portal: "Portal / app", outro: "Ver aviso no e-mail" };
@@ -150,12 +149,6 @@ $("#entrar").addEventListener("submit", async (e) => {
 $("#sair").addEventListener("click", sair);
 async function sair(msg) { if (canal) { sb.removeChannel(canal); canal = null; } await sb.auth.signOut().catch(() => {}); mostrarEntrar(typeof msg === "string" ? msg : ""); }
 
-// fecha a sessão após um período sem uso
-let ultimo = Date.now();
-["click", "keydown", "touchstart", "visibilitychange"].forEach((ev) => document.addEventListener(ev, () => {
-  if (!$("#app").hidden && Date.now() - ultimo > SAIR_APOS_MIN * 60e3) { sair("A sessão fechou por inatividade. Entre de novo."); return; }
-  ultimo = Date.now();
-}, { passive: true }));
 
 function payHtml(r) {
   const p = [], cp = (v) => `<button class="cp" type="button" data-cp="${esc(v)}">Copiar</button>`;
@@ -235,7 +228,7 @@ async function carregar() {
 async function abrir() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { mostrarEntrar(); return; }
-  $("#entrar").hidden = true; $("#app").hidden = false; ultimo = Date.now();
+  $("#entrar").hidden = true; $("#app").hidden = false;
   await carregar();
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#app").hidden) carregar(); });
