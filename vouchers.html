@@ -54,6 +54,9 @@ tr.usado td { opacity: .6; }
   // A mark is its own document, written insert-only (`vouchers/{Nº}-vendido`, `vouchers/{Nº}-usado`): once ticked it cannot be unticked.
   const SERIES = ["Vale", "Bilhete", "Voucher"];
   const VOUCHERS = Array.from({ length: 40 }, (_, i) => { const n = i + 1, k = Math.floor(i / 2); return { n: String(n).padStart(4, "0"), valor: n % 2 ? 30 : 50, serie: SERIES[k % 3] }; });
+  // Digital vouchers (one PDF each, made on request after the print run) carry on the numbering with the same rules
+  const DIGITAIS = [{ n: "0041", valor: 30, serie: "Voucher", digital: true }];
+  VOUCHERS.push(...DIGITAIS);
   const S = { db: null, marcas: new Map(), filtro: "todos", arm: null };
   try { S.filtro = localStorage.getItem("vouchers-filtro") || "todos"; } catch (e) {}
   const quando = (iso) => new Date(iso).toLocaleDateString("pt-PT", { day: "numeric", month: "short" });
@@ -85,16 +88,16 @@ tr.usado td { opacity: .6; }
     const vend = vs.filter((v) => v.vendido), usad = vs.filter((v) => v.usado), soma = (a) => a.reduce((s, v) => s + v.valor, 0);
     const porUsar = vend.filter((v) => !v.usado);
     m.append(h("div", { class: "kp" },
-      h("div", {}, h("b", { text: vend.length + " / 40" }), h("span", { text: "Vendidos · " + eur(soma(vend), 0) })),
+      h("div", {}, h("b", { text: vend.length + " / " + VOUCHERS.length }), h("span", { text: "Vendidos · " + eur(soma(vend), 0) })),
       h("div", {}, h("b", { text: String(usad.length) }), h("span", { text: "Usados · " + eur(soma(usad), 0) })),
       h("div", {}, h("b", { text: eur(soma(porUsar), 0) }), h("span", { text: porUsar.length + (porUsar.length === 1 ? " vendido por usar" : " vendidos por usar") })),
-      h("div", {}, h("b", { text: String(40 - vend.length) }), h("span", { text: "Por vender" }))));
+      h("div", {}, h("b", { text: String(VOUCHERS.length - vend.length) }), h("span", { text: "Por vender" }))));
     const chip = (k, l) => h("button", { "aria-pressed": String(S.filtro === k), onclick: () => { S.filtro = k; try { localStorage.setItem("vouchers-filtro", k); } catch (e) {} render(); } }, l);
     m.append(h("div", { class: "chips" }, chip("todos", "Todos"), chip("porvender", "Por vender"), chip("porusar", "Vendidos por usar"), chip("usados", "Usados")));
     const lista = vs.filter((v) => S.filtro === "todos" || (S.filtro === "porvender" && !v.vendido) || (S.filtro === "porusar" && v.vendido && !v.usado) || (S.filtro === "usados" && v.usado));
     const tb = h("tbody");
     for (const v of lista) tb.append(h("tr", { class: v.usado ? "usado" : "" },
-      h("td", { class: "n" }, "Nº " + v.n, h("small", { text: v.serie })),
+      h("td", { class: "n" }, "Nº " + v.n, h("small", { text: v.serie + (v.digital ? " · digital" : "") })),
       h("td", { class: "n", text: v.valor + " €" }),
       h("td", { class: "c" }, botao(v, "vendido"), v.vendido ? h("small", { text: quando(v.vendido.em) }) : null),
       h("td", { class: "c" }, botao(v, "usado"), v.usado ? h("small", { text: quando(v.usado.em) }) : null)));
